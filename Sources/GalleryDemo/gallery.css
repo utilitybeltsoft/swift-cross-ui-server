@@ -1,0 +1,99 @@
+:root {
+    color-scheme: light dark;
+    font: 16px/1.45 system-ui, sans-serif;
+    --page: #edf4f5;
+    --surface: #fff;
+    --muted: #eff6f6;
+    --ink: #142e38;
+    --border: #a7bcc2;
+    --accent: #086c66;
+    --accent-text: #fff;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: #102124;
+        --surface: #172c30;
+        --muted: #213c40;
+        --ink: #e4eeee;
+        --border: #58767b;
+        --accent: #8ce0d6;
+        --accent-text: #102124;
+    }
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--page); }
+main { width: min(64rem, 100% - 2rem); margin: 1.25rem auto; }
+h1 { margin: 0 0 .8rem; font-size: 1.5rem; }
+h2, h3, p, form { margin: 0; }
+span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.stack { display: flex; min-width: 0; }
+.column { flex-direction: column; }
+.row { flex-wrap: wrap; align-items: center; }
+.stack > * { min-width: 0; max-width: 100%; }
+nav {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: .85rem;
+    overflow: auto;
+    padding: .45rem;
+    margin-bottom: .65rem;
+}
+nav .row { flex-wrap: nowrap; min-width: max-content; }
+nav button { white-space: nowrap; }
+.pane {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: .85rem;
+    padding: clamp(.85rem, 3vw, 1.4rem);
+}
+button, input, select, textarea { font: inherit; color: inherit; max-width: 100%; }
+button, select, textarea, input[type="text"], input[type="password"], input[type="date"] {
+    border: 1px solid var(--border);
+    background: var(--muted);
+    border-radius: .6rem;
+    padding: .45rem .72rem;
+    min-height: 2.75rem;
+}
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .6; }
+nav button[aria-pressed="true"], .selectable-list button[aria-pressed="true"],
+button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+nav button[aria-pressed="true"] span, .selectable-list button[aria-pressed="true"] span { color: inherit; }
+button span { overflow-wrap: normal; }
+input[type="text"], input[type="password"], textarea { width: min(24rem, 100%); }
+input[type="range"] { width: min(16rem, 100%); accent-color: var(--accent); }
+input[type="checkbox"] { width: 1.3rem; height: 1.3rem; margin: .5rem; accent-color: var(--accent); }
+input[type="color"] { min-width: 2.75rem; height: 2.75rem; }
+progress { accent-color: var(--accent); }
+textarea { min-height: 5.5rem; resize: vertical; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.styled-field::placeholder { color: var(--placeholder); opacity: 1; }
+.styled-field:focus-visible { outline-color: var(--field-focus); }
+.scroll { overflow: auto; }
+table { width: 100%; border-spacing: 0; }
+th, td { text-align: start; padding: .65rem; vertical-align: middle; }
+th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+td { border-top: 1px solid var(--border); }
+tr:nth-child(odd) td { background: var(--muted); }
+.selectable-list { margin: 0; padding: .2rem; list-style: none; }
+.selectable-list button { width: 100%; text-align: start; margin-bottom: .25rem; }
+[data-control="drag-source"] { cursor: grab; }
+[data-control="drop-target"] { border-style: dashed; }
+[data-control="focus-status"]::before { content: "Field unfocused"; }
+.pane:has([data-control^="focus-target-"]:focus) [data-control="focus-status"]::before { content: "Field focused"; }
+dialog { max-width: calc(100% - 2rem); padding: 1.25rem; border: 1px solid var(--border); border-radius: .85rem; }
+dialog::backdrop { background: #08182099; }
+#gallery-status:empty { display: none; }
+@media (max-width: 38rem) {
+    .pane .row { align-items: start; }
+    table, tbody, tr, td { display: block; }
+    thead { clip-path: inset(50%); position: absolute; width: 1px; height: 1px; overflow: hidden; }
+    table, tr { border: 1px solid var(--border); border-radius: .55rem; }
+    table { border: 0; }
+    tr { overflow: hidden; margin: 0 0 .55rem; }
+    td { border: 0; padding: .4rem .65rem; }
+    td:first-child { font-weight: 650; }
+}

@@ -1,5 +1,5 @@
-DirectoryIndex counter.cgi
+DirectoryIndex gallery.cgi
 
-<Files "counter.cgi">
+<FilesMatch "^(gallery|counter)\.cgi$">
     SetHandler cgi-script
-</Files>
+</FilesMatch>

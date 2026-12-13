@@ -1,0 +1,235 @@
+import Foundation
+@_spi(Backends) import SwiftCrossUI
+
+extension HTMLBackend {
+    func createTextField() -> Widget { input("text") }
+    func createSecureField() -> Widget { input("password") }
+    func createTextEditor() -> Widget { Widget("textarea") }
+
+    func naturalSize(ofTextField textField: Widget, environment: EnvironmentValues) -> SIMD2<Int> {
+        SIMD2(180, 38)
+    }
+
+    func updateTextField(_ widget: Widget, placeholder: String, environment: EnvironmentValues,
+        onChange: @escaping (String) -> Void, onSubmit: @escaping () -> Void
+    ) {
+        widget.attributes["placeholder"] = placeholder
+        updateControl(widget, environment: environment)
+        widget.events["input"] = environment.isEnabled ? { value in
+            guard value.utf8.count <= 1024 else { return false }
+            onChange(value)
+            return true
+        } : nil
+        widget.events["submit"] = environment.isEnabled ? { [weak widget] value in
+            guard let change = widget?.events["input"], change(value) else { return false }
+            onSubmit()
+            return true
+        } : nil
+        if let appearance = environment.webTextFieldAppearance {
+            widget.attributes["class"] = "styled-field"
+            applyTypography(to: widget, environment: environment, family: appearance.fontFamily)
+            applyAppearance(to: widget, environment: environment, fill: appearance.fill,
+                border: appearance.border, width: appearance.borderWidth, radius: appearance.cornerRadius,
+                horizontal: appearance.horizontalPadding, vertical: appearance.verticalPadding)
+            widget.style["--placeholder"] = appearance.placeholder.resolve(in: environment).cssColor
+            widget.style["--field-focus"] = appearance.focusRing.resolve(in: environment).cssColor
+        }
+    }
+
+    func setContent(ofTextField widget: Widget, to content: String) { widget.attributes["value"] = content }
+    func getContent(ofTextField widget: Widget) -> String { widget.attributes["value"] ?? "" }
+
+    func updateSecureField(_ widget: Widget, placeholder: String, environment: EnvironmentValues,
+        onChange: @escaping (String) -> Void, onSubmit: @escaping () -> Void
+    ) {
+        updateTextField(widget, placeholder: placeholder, environment: environment,
+            onChange: { count in
+                if let count = Int(count), (0...256).contains(count) {
+                    onChange(String(repeating: "•", count: count))
+                }
+            }, onSubmit: onSubmit)
+        widget.attributes["autocomplete"] = "off"
+        widget.attributes["maxlength"] = "256"
+    }
+
+    func setContent(ofSecureField widget: Widget, to content: String) {}
+    func getContent(ofSecureField widget: Widget) -> String { "" }
+
+    func updateTextEditor(_ widget: Widget, environment: EnvironmentValues, onChange: @escaping (String) -> Void) {
+        updateControl(widget, environment: environment)
+        widget.events["input"] = environment.isEnabled ? { value in
+            guard value.utf8.count <= 1024 else { return false }
+            onChange(value)
+            return true
+        } : nil
+    }
+
+    func setContent(ofTextEditor widget: Widget, to content: String) { widget.text = content }
+    func getContent(ofTextEditor widget: Widget) -> String { widget.text }
+
+    func createCheckbox() -> Widget { input("checkbox") }
+
+    func updateCheckbox(_ widget: Widget, environment: EnvironmentValues, onChange: @escaping (Bool) -> Void) {
+        updateControl(widget, environment: environment)
+        widget.events["change"] = environment.isEnabled ? { value in
+            guard let checked = Bool(value) else { return false }
+            onChange(checked)
+            return true
+        } : nil
+    }
+
+    func setState(ofCheckbox widget: Widget, to state: Bool) { widget.setFlag("checked", state) }
+
+    func createSwitch() -> Widget {
+        let widget = createCheckbox()
+        widget.attributes["role"] = "switch"
+        return widget
+    }
+
+    func updateSwitch(_ widget: Widget, environment: EnvironmentValues, onChange: @escaping (Bool) -> Void) {
+        updateCheckbox(widget, environment: environment, onChange: onChange)
+    }
+
+    func setState(ofSwitch widget: Widget, to state: Bool) { setState(ofCheckbox: widget, to: state) }
+
+    func createToggle() -> Widget { Widget("button") }
+
+    func updateToggle(_ widget: Widget, label: String, environment: EnvironmentValues,
+        onChange: @escaping (Bool) -> Void
+    ) {
+        updateControl(widget, environment: environment)
+        widget.text = label
+        widget.click = environment.isEnabled ? { [weak widget] in
+            onChange(widget?.attributes["aria-pressed"] != "true")
+        } : nil
+    }
+
+    func setState(ofToggle widget: Widget, to state: Bool) { widget.attributes["aria-pressed"] = String(state) }
+
+    func createSlider() -> Widget { input("range") }
+
+    func updateSlider(_ widget: Widget, minimum: Double, maximum: Double, decimalPlaces: Int,
+        environment: EnvironmentValues, onChange: @escaping (Double) -> Void
+    ) {
+        updateControl(widget, environment: environment)
+        widget.attributes["min"] = String(minimum)
+        widget.attributes["max"] = String(maximum)
+        widget.attributes["step"] = decimalPlaces > 0
+            ? "0." + String(repeating: "0", count: decimalPlaces - 1) + "1" : "1"
+        widget.events["input"] = environment.isEnabled ? { value in
+            guard let number = Double(value), (minimum...maximum).contains(number) else { return false }
+            onChange(number)
+            return true
+        } : nil
+    }
+
+    func setValue(ofSlider widget: Widget, to value: Double) { widget.attributes["value"] = String(value) }
+
+    var supportedPickerStyles: [BackendPickerStyle] { [.menu] }
+    func createPicker(style: BackendPickerStyle) -> Widget { Widget("select") }
+
+    func updatePicker(_ widget: Widget, options: [String], environment: EnvironmentValues,
+        onChange: @escaping (Int?) -> Void
+    ) {
+        updateControl(widget, environment: environment)
+        widget.children = options.enumerated().map { index, option in
+            let child = Widget("option")
+            child.attributes["value"] = String(index)
+            child.text = option
+            return child
+        }
+        widget.events["change"] = environment.isEnabled ? { value in
+            guard let index = Int(value), options.indices.contains(index) else { return false }
+            onChange(index)
+            return true
+        } : nil
+    }
+
+    func setSelectedOption(ofPicker widget: Widget, to selectedOption: Int?) {
+        for (index, option) in widget.children.enumerated() {
+            option.setFlag("selected", index == selectedOption)
+        }
+    }
+
+    func createProgressBar() -> Widget { Widget("progress") }
+
+    func updateProgressBar(_ widget: Widget, progressFraction: Double?, environment: EnvironmentValues) {
+        widget.attributes["aria-label"] = environment.webControlLabel
+        widget.attributes["value"] = progressFraction.map { String($0) }
+    }
+
+    func createProgressSpinner() -> Widget {
+        let widget = createProgressBar()
+        widget.attributes["aria-label"] = "Loading"
+        return widget
+    }
+
+    func naturalSize(of widget: Widget) -> SIMD2<Int> {
+        switch widget.tag {
+            case "textarea": SIMD2(240, 88)
+            case "select": SIMD2(122, 36)
+            case "progress": SIMD2(120, 20)
+            default:
+                switch widget.attributes["type"] {
+                    case "checkbox": SIMD2(24, 24)
+                    case "color": SIMD2(44, 34)
+                    case "range": SIMD2(140, 30)
+                    default: SIMD2(180, 38)
+                }
+        }
+    }
+
+    func input(_ type: String) -> Widget {
+        let widget = Widget("input")
+        widget.attributes["type"] = type
+        return widget
+    }
+
+    func updateControl(_ widget: Widget, environment: EnvironmentValues) {
+        widget.attributes["aria-label"] = environment.webControlLabel
+        widget.attributes["data-control"] = environment.controlMarker
+        widget.setFlag("disabled", !environment.isEnabled)
+    }
+}
+
+extension HTMLBackend: BackendFeatures.ColorPickers, BackendFeatures.DatePickers {
+    func createColorPicker() -> Widget { input("color") }
+
+    func updateColorPicker(_ widget: Widget, supportsOpacity: Bool, environment: EnvironmentValues,
+        onChange: @escaping (Color.Resolved) -> Void
+    ) {
+        updateControl(widget, environment: environment)
+        widget.events["input"] = environment.isEnabled ? { [weak widget] value in
+            let opacity = widget?.attributes["data-opacity"].flatMap(Float.init) ?? 1
+            guard let color = Color.Resolved(htmlColor: value, opacity: opacity) else { return false }
+            onChange(color)
+            return true
+        } : nil
+    }
+
+    func setValue(ofColorPicker widget: Widget, to color: Color.Resolved) {
+        widget.attributes["value"] = color.htmlColor
+        widget.attributes["data-opacity"] = String(color.opacity)
+    }
+
+    nonisolated var supportedDatePickerStyles: [DatePickerStyle] { [.automatic, .compact] }
+    func createDatePicker() -> Widget { input("date") }
+
+    func updateDatePicker(_ widget: Widget, environment: EnvironmentValues, date: Date,
+        range: ClosedRange<Date>, components: DatePickerComponents, onChange: @escaping (Date) -> Void
+    ) {
+        updateControl(widget, environment: environment)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        widget.attributes["value"] = formatter.string(from: date)
+        widget.events["change"] = environment.isEnabled ? { value in
+            guard let date = formatter.date(from: value), formatter.string(from: date) == value,
+                range.contains(date)
+            else { return false }
+            onChange(date)
+            return true
+        } : nil
+    }
+}
