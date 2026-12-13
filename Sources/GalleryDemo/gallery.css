@@ -80,13 +80,10 @@ td { border-top: 1px solid var(--border); }
 tr:nth-child(odd) td { background: var(--muted); }
 .selectable-list { margin: 0; padding: .2rem; list-style: none; }
 .selectable-list button { width: 100%; text-align: start; margin-bottom: .25rem; }
-[data-control="drag-source"] { cursor: grab; }
-[data-control="drop-target"] { border-style: dashed; }
-[data-control="focus-status"]::before { content: "Field unfocused"; }
-.pane:has([data-control^="focus-target-"]:focus) [data-control="focus-status"]::before { content: "Field focused"; }
+[data-browser-drag-source] { cursor: grab; }
+[data-browser-drop-target] { border-style: dashed; }
 dialog { max-width: calc(100% - 2rem); padding: 1.25rem; border: 1px solid var(--border); border-radius: .85rem; }
 dialog::backdrop { background: #08182099; }
-#gallery-status:empty { display: none; }
 @media (max-width: 38rem) {
     .pane .row { align-items: start; }
     table, tbody, tr, td { display: block; }

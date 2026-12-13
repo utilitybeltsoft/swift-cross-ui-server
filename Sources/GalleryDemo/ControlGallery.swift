@@ -79,14 +79,10 @@ struct ControlGallery: View {
                     Button(values.pickedUp ? "Picked up" : "Drag me") {
                         values.pickedUp.toggle()
                     }
-                    .webControlMarker("drag-source")
+                    .webDragSource(group: "gallery-sample") { values.pickedUp = true }
                     .webPaneButton(isSelected: values.pickedUp)
-                    Button("Drop here") {
-                        guard values.pickedUp else { return }
-                        values.drops += 1
-                        values.pickedUp = false
-                    }
-                    .webControlMarker("drop-target")
+                    Button("Drop here", action: drop)
+                        .webDropTarget(group: "gallery-sample", onDrop: drop)
                 }
             case .list:
                 ScrollView {
@@ -94,6 +90,12 @@ struct ControlGallery: View {
                 }
                 .frame(height: 116.0)
         }
+    }
+
+    private func drop() {
+        guard values.pickedUp else { return }
+        values.drops += 1
+        values.pickedUp = false
     }
 
     private func value(for row: Row) -> String {

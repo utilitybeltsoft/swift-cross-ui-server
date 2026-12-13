@@ -86,10 +86,15 @@ struct AppearancePane: View {
             Text("Multiline text").font(.headline)
             Text("This line wraps when the pane gets narrower.\nThis sentence starts on a new line.")
                 .frame(maxWidth: 280.0, alignment: .leading)
-            Text(scheme == .dark ? "Browser theme: dark" : "Browser theme: light")
-                .webControlMarker("color-scheme")
-            Text("Pane width")
-                .webControlMarker("pane-width")
+            HStack(spacing: 4) {
+                Text("Browser theme:")
+                Text(scheme == .dark ? "dark" : "light").webBrowserMetric(.colorScheme)
+            }
+            HStack(spacing: 4) {
+                Text("Pane width:")
+                Text("—").webBrowserMetric(.containerWidth)
+                Text("px")
+            }
         }
     }
 }
@@ -118,10 +123,11 @@ struct BehaviorPane: View {
             HStack(spacing: 12) {
                 TextField("Focus target", text: $values.focusText)
                     .webControlLabel("Focus target")
-                    .webControlMarker("focus-target-\(values.focusRequest)")
+                    .webFocusRequest(values.focusRequest)
                 Button("Focus field") { values.focusRequest += 1 }
             }
-            Text("").webControlMarker("focus-status")
+            Text("Field focused").webFocusIndicator(whenFocused: true)
+            Text("Field unfocused").webFocusIndicator(whenFocused: false)
             HStack(spacing: 12) {
                 Button("Show alert") { values.showingAlert = true }
                 Button("Show sheet") { values.showingSheet = true }
@@ -134,7 +140,7 @@ struct BehaviorPane: View {
                         Text("Keep the sample change?").webHeading(level: 3)
                         HStack(spacing: 8) {
                             Button("Keep") { finish("Change kept") }
-                            Button("Cancel") { finish("Change cancelled") }.webControlMarker("dismiss")
+                            Button("Cancel") { finish("Change cancelled") }.webDialogDismissButton()
                         }
                     }
                 }
@@ -147,7 +153,7 @@ struct BehaviorPane: View {
                         Text("This is a SwiftCrossUI view inside a browser dialog.")
                         HStack(spacing: 8) {
                             Button("Done") { finish("Sheet completed") }
-                            Button("Dismiss") { finish("Sheet dismissed") }.webControlMarker("dismiss")
+                            Button("Dismiss") { finish("Sheet dismissed") }.webDialogDismissButton()
                         }
                     }
                 }

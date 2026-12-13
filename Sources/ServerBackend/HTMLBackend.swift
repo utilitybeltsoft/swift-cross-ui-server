@@ -44,7 +44,8 @@ final class HTMLBackend: BackendFeatures.BaseStubs {
 
     func updateTextView(_ widget: Widget, content: String, environment: EnvironmentValues) {
         widget.text = content
-        widget.attributes["data-control"] = environment.controlMarker
+        widget.attributes["data-browser-metric"] = environment.browserMetric?.rawValue
+        widget.attributes["data-browser-focus-indicator"] = environment.browserFocusIndicator.map { String($0) }
         switch environment.webTextRole {
             case .heading(let level): widget.tag = "h\(level)"
             case .status: widget.attributes["role"] = "status"
@@ -74,7 +75,30 @@ final class HTMLBackend: BackendFeatures.BaseStubs {
     func updateButton(_ button: Widget, environment: EnvironmentValues, action: @escaping () -> Void) {
         button.click = environment.isEnabled ? action : nil
         updateControl(button, environment: environment)
-        if environment.controlMarker == "drag-source" { button.attributes["draggable"] = "true" }
+        button.setFlag("data-browser-dismiss", environment.browserDismissButton && environment.isEnabled)
+        button.attributes["draggable"] = nil
+        button.attributes["data-browser-drag-source"] = nil
+        button.attributes["data-browser-drop-target"] = nil
+        button.events["dragstart"] = nil
+        button.events["drop"] = nil
+        if environment.isEnabled {
+            switch environment.browserDragAction {
+                case .source(let group, let action):
+                    button.attributes["draggable"] = "true"
+                    button.attributes["data-browser-drag-source"] = group
+                    button.events["dragstart"] = { _ in
+                        action()
+                        return true
+                    }
+                case .target(let group, let action):
+                    button.attributes["data-browser-drop-target"] = group
+                    button.events["drop"] = { _ in
+                        action()
+                        return true
+                    }
+                case nil: break
+            }
+        }
         if let selected = environment.webPaneSelection {
             button.attributes["aria-pressed"] = String(selected)
         }

@@ -32,33 +32,56 @@ struct CounterCGI {
 
         switch request["REQUEST_METHOD"] {
             case "GET", "HEAD":
-                let html = request["REQUEST_METHOD"] == "HEAD" ? "" : CounterPage.document(counter: initialHTML)
+                let html = request["REQUEST_METHOD"] == "HEAD" ? "" : CounterPage.document(
+                    eventPath: "./counter.cgi", fragment: BrowserPage.fragment(initialHTML, revision: state.value)
+                )
                 respond(cookie: signedCookie(state.value, key: key), body: html)
             case "POST":
-                guard let count, let action = readAction(from: request),
-                    let fragment = view.click(action), state.value > count
-                else {
+                guard let count, let body = readBody(from: request) else {
                     respond(status: "400 Bad Request", body: "Reload the counter and try again.")
                     return
                 }
-                let cookie = signedCookie(state.value, key: key)
-                if request["HTTP_X_COUNTER_FRAGMENT"] == "1" {
-                    respond(cookie: cookie, body: fragment)
+                if request["HTTP_X_SWIFTCROSSUI_EVENT"] == "1" {
+                    guard let event = try? JSONDecoder().decode(BrowserEvent.self, from: body) else {
+                        respond(status: "400 Bad Request", body: "Invalid control event.")
+                        return
+                    }
+                    guard event.revision == count else {
+                        respond(status: "409 Conflict", body: BrowserPage.fragment(initialHTML, revision: count))
+                        return
+                    }
+                    guard event.event == "click", let fragment = view.click(event.action), state.value > count else {
+                        respond(status: "400 Bad Request", body: "The counter action is unavailable.")
+                        return
+                    }
+                    respond(cookie: signedCookie(state.value, key: key),
+                        body: BrowserPage.fragment(fragment, revision: state.value))
                 } else {
-                    respond(status: "303 See Other", cookie: cookie, location: "./", body: "")
+                    guard let action = readFormAction(body), let fragment = view.click(action), state.value > count else {
+                        respond(status: "400 Bad Request", body: "The counter action is unavailable.")
+                        return
+                    }
+                    let cookie = signedCookie(state.value, key: key)
+                    if request["HTTP_X_COUNTER_FRAGMENT"] == "1" {
+                        respond(cookie: cookie, body: fragment)
+                    } else {
+                        respond(status: "303 See Other", cookie: cookie, location: "./counter.cgi", body: "")
+                    }
                 }
             default:
                 respond(status: "405 Method Not Allowed", body: "Use GET or POST.")
         }
     }
 
-    private static func readAction(from request: [String: String]) -> String? {
-        guard let length = request["CONTENT_LENGTH"].flatMap(Int.init), (1...1024).contains(length),
-            let body = String(data: FileHandle.standardInput.readData(ofLength: length), encoding: .utf8),
-            body.hasPrefix("action=")
-        else {
+    private static func readBody(from request: [String: String]) -> Data? {
+        guard let length = request["CONTENT_LENGTH"].flatMap(Int.init), (1...8192).contains(length) else {
             return nil
         }
+        return FileHandle.standardInput.readData(ofLength: length)
+    }
+
+    private static func readFormAction(_ data: Data) -> String? {
+        guard let body = String(data: data, encoding: .utf8), body.hasPrefix("action=") else { return nil }
         return body.dropFirst("action=".count).removingPercentEncoding
     }
 

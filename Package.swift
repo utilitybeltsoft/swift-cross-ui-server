@@ -22,24 +22,24 @@ let package = Package(
         .target(
             name: "ServerBackend",
             dependencies: [.product(name: "SwiftCrossUI", package: "swift-cross-ui")],
+            resources: [.copy("browser-runtime.js")],
             // Match the upstream backend protocol's closure sendability.
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .target(
             name: "GalleryDemo",
             dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")],
-            resources: [.copy("sample.png"), .copy("gallery.js"), .copy("gallery.css")]
+            resources: [.copy("sample.png"), .copy("gallery.css")]
         ),
         .target(
             name: "CounterDemo",
-            dependencies: [.product(name: "SwiftCrossUI", package: "swift-cross-ui")],
-            resources: [.copy("counter.js")]
+            dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")]
         ),
         .executableTarget(
             name: "GalleryServer",
-            dependencies: ["GalleryDemo", .product(name: "Vapor", package: "vapor")]
+            dependencies: ["GalleryDemo", "ServerBackend", .product(name: "Vapor", package: "vapor")]
         ),
-        .executableTarget(name: "GalleryCGI", dependencies: ["GalleryDemo"]),
+        .executableTarget(name: "GalleryCGI", dependencies: ["GalleryDemo", "ServerBackend"]),
         .executableTarget(
             name: "CounterServer",
             dependencies: [

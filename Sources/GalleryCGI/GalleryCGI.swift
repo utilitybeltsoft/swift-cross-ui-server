@@ -1,5 +1,6 @@
 import Foundation
 import GalleryDemo
+import ServerBackend
 
 @main
 struct GalleryCGI {
@@ -31,9 +32,9 @@ struct GalleryCGI {
                 let html = request["REQUEST_METHOD"] == "HEAD" ? "" : try session.document(for: id)
                 respond("200 OK", cookie: cookie, body: html)
             case "POST":
-                guard request["HTTP_X_SWIFT_GALLERY"] == "1", let id = cookieID,
+                guard request["HTTP_X_SWIFTCROSSUI_EVENT"] == "1", let id = cookieID,
                     let length = request["CONTENT_LENGTH"].flatMap(Int.init), (1...8192).contains(length),
-                    let event = try? JSONDecoder().decode(GalleryEvent.self,
+                    let event = try? JSONDecoder().decode(BrowserEvent.self,
                         from: FileHandle.standardInput.readData(ofLength: length))
                 else {
                     respond("400 Bad Request", body: "Reload the gallery and try again.")

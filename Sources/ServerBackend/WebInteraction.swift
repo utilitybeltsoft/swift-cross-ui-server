@@ -1,20 +1,55 @@
 @_spi(Backends) import SwiftCrossUI
 
-private enum ControlMarkerKey: EnvironmentKey {
-    static let defaultValue: String? = nil
+public enum BrowserMetric: String, Sendable {
+    case containerWidth = "container-width"
+    case colorScheme = "color-scheme"
+}
+
+enum BrowserDragAction {
+    case source(group: String, action: () -> Void)
+    case target(group: String, action: () -> Void)
 }
 
 extension EnvironmentValues {
-    var controlMarker: String? {
-        get { self[ControlMarkerKey.self] }
-        set { self[ControlMarkerKey.self] = newValue }
-    }
+    @Entry var browserMetric: BrowserMetric? = nil
+    @Entry var browserFocusRequest: Int? = nil
+    @Entry var browserDismissButton = false
+    @Entry var browserFocusIndicator: Bool? = nil
+    @Entry var browserDragAction: BrowserDragAction? = nil
 }
 
 extension View {
-    /// Identifies the few controls that participate in native browser interactions.
-    public func webControlMarker(_ marker: String) -> some View {
-        environment(\.controlMarker, marker)
+    /// Focuses an existing control when the request number changes.
+    public func webFocusRequest(_ request: Int) -> some View {
+        environment(\.browserFocusRequest, request)
+    }
+
+    /// Uses this button's Swift action when the user presses Escape in a dialog.
+    public func webDialogDismissButton() -> some View {
+        environment(\.browserDismissButton, true)
+    }
+
+    /// Runs a Swift action when a native drag starts. Matching targets use the same group.
+    public func webDragSource(group: String, onStart: @escaping () -> Void) -> some View {
+        environment(\.browserDragAction, .source(group: group, action: onStart))
+    }
+
+    /// Runs a Swift action when a source in this group is dropped on this button.
+    public func webDropTarget(group: String, onDrop: @escaping () -> Void) -> some View {
+        environment(\.browserDragAction, .target(group: group, action: onDrop))
+    }
+}
+
+@MainActor
+extension Text {
+    /// Shows this text according to whether a control with a focus request is focused.
+    public func webFocusIndicator(whenFocused: Bool) -> some View {
+        environment(\.browserFocusIndicator, whenFocused)
+    }
+
+    /// Displays a value measured by the browser, with this text as the initial value.
+    public func webBrowserMetric(_ metric: BrowserMetric) -> some View {
+        environment(\.browserMetric, metric)
     }
 }
 

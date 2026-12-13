@@ -1,0 +1,80 @@
+import Foundation
+
+/// The request sent by the shared browser runtime.
+public struct BrowserEvent: Decodable, Sendable {
+    public static let header = "X-SwiftCrossUI-Event"
+
+    public let action: String
+    public let event: String
+    public let value: String
+    public let revision: Int
+    public let dark: Bool
+
+    public init(action: String, event: String, value: String, revision: Int, dark: Bool) {
+        self.action = action
+        self.event = event
+        self.value = value
+        self.revision = revision
+        self.dark = dark
+    }
+}
+
+/// The document and fragment format shared by apps using the HTML backend.
+public enum BrowserPage {
+    public static let scriptName = "browser-runtime.js"
+
+    public static func script() throws -> Data {
+        guard let url = Bundle.module.url(forResource: "browser-runtime", withExtension: "js") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return try Data(contentsOf: url)
+    }
+
+    public static func fragment(_ html: String, revision: Int, scope: String = "") -> String {
+        """
+        <div data-revision="\(revision)" data-browser-scope="\(escapeHTML(scope))">\(html)</div>
+        """
+    }
+
+    public static func document(title: String, heading: String, eventPath: String,
+        stylesheet: String? = nil, fragment: String
+    ) -> String {
+        let stylesheetLink = stylesheet.map { "<link rel=\"stylesheet\" href=\"\(escapeHTML($0))\">" } ?? ""
+        return """
+        <!doctype html>
+        <html lang="en">
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="color-scheme" content="light dark">
+          <title>\(escapeHTML(title))</title>
+          <link rel="icon" href="data:,">
+          \(stylesheetLink)
+          <style>
+            [data-browser-status]:empty,
+            [data-browser-root]:not(:has([data-browser-focus]:focus)) [data-browser-focus-indicator="true"],
+            [data-browser-root]:has([data-browser-focus]:focus) [data-browser-focus-indicator="false"] {
+              display: none;
+            }
+          </style>
+          <script src="./\(scriptName)" defer></script>
+        </head>
+        <body>
+          <main>
+            <h1>\(escapeHTML(heading))</h1>
+            <noscript><p>Enable JavaScript for live updates.</p></noscript>
+            <div data-browser-root="\(escapeHTML(eventPath))">\(fragment)</div>
+            <p data-browser-status role="status"></p>
+          </main>
+        </body>
+        </html>
+        """
+    }
+}
+
+func escapeHTML(_ value: String) -> String {
+    value.replacingOccurrences(of: "&", with: "&amp;")
+        .replacingOccurrences(of: "<", with: "&lt;")
+        .replacingOccurrences(of: ">", with: "&gt;")
+        .replacingOccurrences(of: "\"", with: "&quot;")
+}

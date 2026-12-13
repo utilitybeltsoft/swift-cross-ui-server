@@ -17,9 +17,10 @@ extension HTMLBackend {
             case .pane(let id):
                 widget.tag = "section"
                 widget.attributes["class"] = "pane"
-                widget.attributes["data-pane"] = id
+                widget.attributes["data-browser-key"] = id
             case .dialog(let title, let alert):
                 widget.tag = "dialog"
+                widget.setFlag("data-browser-modal", true)
                 widget.attributes["aria-label"] = title
                 widget.attributes["role"] = alert ? "alertdialog" : nil
             default:
@@ -38,6 +39,7 @@ extension HTMLBackend {
 
     func updateSelectableListView(_ widget: Widget, environment: EnvironmentValues) {
         widget.attributes["class"] = "selectable-list"
+        widget.setFlag("data-browser-selection-list", true)
         for row in widget.children {
             row.children[0].setFlag("disabled", !environment.isEnabled)
         }

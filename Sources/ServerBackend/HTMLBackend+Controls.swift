@@ -187,7 +187,7 @@ extension HTMLBackend {
 
     func updateControl(_ widget: Widget, environment: EnvironmentValues) {
         widget.attributes["aria-label"] = environment.webControlLabel
-        widget.attributes["data-control"] = environment.controlMarker
+        widget.attributes["data-browser-focus"] = environment.browserFocusRequest.map { String($0) }
         widget.setFlag("disabled", !environment.isEnabled)
     }
 }

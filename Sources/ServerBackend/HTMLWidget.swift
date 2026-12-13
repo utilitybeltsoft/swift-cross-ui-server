@@ -53,7 +53,7 @@ final class HTMLWidget {
         }
         if click != nil { attributes["type"] = "submit" }
         let serialized = attributes.sorted { $0.key < $1.key }.map { name, value in
-            " \(name)=\"\(Self.escape(value))\""
+            " \(name)=\"\(escapeHTML(value))\""
         }.joined()
         let opening = "<\(tag)\(serialized)>"
         if Self.voidTags.contains(tag) { return opening }
@@ -61,14 +61,14 @@ final class HTMLWidget {
         // The extra newline protects a leading newline in a textarea value
         // from HTML's rule that strips the first newline after its opening tag.
         let leadingNewline = tag == "textarea" ? "\n" : ""
-        var content = leadingNewline + Self.escape(text)
+        var content = leadingNewline + escapeHTML(text)
         for (index, child) in children.enumerated() {
             content += child.html(path: "\(path).\(index)", eventPath: eventPath)
         }
         let element = opening + content + "</\(tag)>"
         if click != nil {
             return """
-                <form method="post" action="\(Self.escape(eventPath))">
+                <form method="post" action="\(escapeHTML(eventPath))">
                 <input type="hidden" name="action" value="\(path)">\(element)</form>
                 """
         }
@@ -79,12 +79,5 @@ final class HTMLWidget {
         guard let component = path.first else { return self }
         guard let index = Int(component), children.indices.contains(index) else { return nil }
         return children[index].widget(at: path.dropFirst())
-    }
-
-    private static func escape(_ value: String) -> String {
-        value.replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
     }
 }

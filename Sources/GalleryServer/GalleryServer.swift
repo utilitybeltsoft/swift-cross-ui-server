@@ -1,5 +1,6 @@
 import Foundation
 import GalleryDemo
+import ServerBackend
 import Vapor
 
 @main
@@ -33,10 +34,10 @@ struct GalleryServer {
         }
 
         app.on(.POST, "events", body: .collect(maxSize: "8kb")) { request async throws -> Response in
-            guard request.headers.first(name: "X-Swift-Gallery") == "1", let id = await sessionID(request) else {
+            guard request.headers.first(name: BrowserEvent.header) == "1", let id = await sessionID(request) else {
                 throw Abort(.badRequest)
             }
-            let event = try request.content.decode(GalleryEvent.self)
+            let event = try request.content.decode(BrowserEvent.self)
             switch try await session.send(event, session: id) {
                 case .fragment(let html): return htmlResponse(html)
                 case .stale(let html): return htmlResponse(html, status: .conflict)
@@ -44,8 +45,12 @@ struct GalleryServer {
             }
         }
 
+        let script = try BrowserPage.script()
+        app.get(PathComponent.constant(BrowserPage.scriptName)) { _ in
+            Response(headers: ["Content-Type": "text/javascript; charset=utf-8"], body: .init(data: script))
+        }
+
         for (name, suffix, type) in [
-            ("gallery", "js", "text/javascript; charset=utf-8"),
             ("gallery", "css", "text/css; charset=utf-8"),
             ("sample", "png", "image/png"),
         ] {

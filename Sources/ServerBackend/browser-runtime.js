@@ -1,5 +1,5 @@
-const gallery = document.querySelector("#gallery");
-const status = document.querySelector("#gallery-status");
+const root = document.querySelector("[data-browser-root]");
+const status = document.querySelector("[data-browser-status]");
 const theme = matchMedia("(prefers-color-scheme: dark)");
 const queue = [];
 let sending = false;
@@ -11,10 +11,11 @@ function send(control, event, value = "") {
 
     // Keep only the latest value for consecutive edits awaiting transmission.
     const last = queue.at(-1);
-    if (event === "input" && last?.event === event && last.action === action) {
+    const scope = root.firstElementChild.dataset.browserScope;
+    if (event === "input" && last?.event === event && last.action === action && last.scope === scope) {
         last.value = value;
     } else {
-        queue.push({ action, event, value, pane: gallery.querySelector("[data-pane]")?.dataset.pane });
+        queue.push({ action, event, value, scope });
     }
     void flush();
 }
@@ -24,32 +25,37 @@ async function flush() {
     sending = true;
     while (queue.length) {
         const message = queue.shift();
-        if (message.pane !== gallery.querySelector("[data-pane]")?.dataset.pane) continue;
-        const root = gallery.firstElementChild;
-        const form = root.querySelector("form");
+        const fragment = root.firstElementChild;
+        if (message.scope !== fragment.dataset.browserScope) continue;
         try {
-            const response = await fetch(form.getAttribute("action"), {
+            const response = await fetch(root.dataset.browserRoot, {
                 method: "POST",
-                headers: { "Content-Type": "application/json", "X-Swift-Gallery": "1" },
-                body: JSON.stringify({ ...message, revision: Number(root.dataset.revision), dark: theme.matches })
+                headers: { "Content-Type": "application/json", "X-SwiftCrossUI-Event": "1" },
+                body: JSON.stringify({
+                    action: message.action,
+                    event: message.event,
+                    value: message.value,
+                    revision: Number(fragment.dataset.revision),
+                    dark: theme.matches
+                })
             });
             if (!response.ok && response.status !== 409) throw new Error(`HTTP ${response.status}`);
             const template = document.createElement("template");
             template.innerHTML = await response.text();
             const next = template.content.firstElementChild;
-            if (!next?.hasAttribute("data-revision")) throw new Error("Invalid gallery fragment");
+            if (!next?.hasAttribute("data-revision")) throw new Error("Invalid SwiftCrossUI fragment");
 
             if (response.status === 409) queue.length = 0;
             updating = true;
-            syncNode(root, next);
+            syncNode(fragment, next);
             updateBrowserControls();
             updating = false;
             status.textContent = response.status === 409
-                ? "The gallery changed in another tab. Try that action again." : "";
+                ? "The page changed in another tab. Try that action again." : "";
         } catch (error) {
             updating = false;
             console.error(error);
-            status.textContent = "Could not update the gallery. Try again.";
+            status.textContent = "Could not update the page. Try again.";
         }
     }
     sending = false;
@@ -58,11 +64,11 @@ async function flush() {
 function syncNode(node, next) {
     if (!node.isEqualNode(next)) {
         if (node.nodeName !== next.nodeName || node.nodeType !== next.nodeType
-            || (node.dataset?.pane && node.dataset.pane !== next.dataset.pane)) {
+            || (node.dataset?.browserKey !== next.dataset?.browserKey)) {
             node.replaceWith(next.cloneNode(true));
             return;
         }
-        if (node.nodeType === Node.TEXT_NODE) {
+        if (node.nodeType !== Node.ELEMENT_NODE) {
             node.data = next.data;
             return;
         }
@@ -90,33 +96,33 @@ function syncNode(node, next) {
     }
 }
 
-gallery.addEventListener("submit", event => {
+root.addEventListener("submit", event => {
     event.preventDefault();
     send(event.submitter ?? event.target.querySelector("button[data-action]"), "click");
 });
 
 const segments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
-gallery.addEventListener("input", ({ target }) => {
+root.addEventListener("input", ({ target }) => {
     const value = target.type === "password"
         ? String(segments ? [...segments.segment(target.value)].length : Array.from(target.value).length)
         : target.value;
     if (target.matches("textarea, input:not([type=checkbox]):not([type=date])")) send(target, "input", value);
 });
 
-gallery.addEventListener("change", ({ target }) => {
+root.addEventListener("change", ({ target }) => {
     if (target.matches('select, input[type="date"], input[type="checkbox"]')) {
         send(target, "change", target.type === "checkbox" ? String(target.checked) : target.value);
     }
     if (target.type === "color") send(target, "input", target.value);
 });
 
-gallery.addEventListener("keydown", event => {
+root.addEventListener("keydown", event => {
     const { target, key } = event;
     if (key === "Enter" && !event.isComposing && target.matches('input[type="text"]')) {
         event.preventDefault();
         send(target, "submit", target.value);
     }
-    const list = target.closest(".selectable-list");
+    const list = target.closest("[data-browser-selection-list]");
     if (!list || !["ArrowUp", "ArrowDown", "Home", "End"].includes(key)) return;
     const buttons = [...list.querySelectorAll("button")];
     const index = buttons.indexOf(target);
@@ -129,54 +135,65 @@ gallery.addEventListener("keydown", event => {
 });
 
 for (const [event, value] of [["pointerover", "true"], ["pointerout", "false"]]) {
-    gallery.addEventListener(event, ({ target, relatedTarget, pointerType }) => {
+    root.addEventListener(event, ({ target, relatedTarget, pointerType }) => {
         const hover = target.closest('[data-events~="hover"]');
         if (hover && pointerType !== "touch" && !hover.contains(relatedTarget)) send(hover, "hover", value);
     });
 }
 
-const dragType = "application/x-swiftcrossui-gallery-item";
-gallery.addEventListener("dragstart", event => {
-    const source = event.target.closest('button[data-control="drag-source"]');
+const dragType = "application/x-swiftcrossui-drag-group";
+root.addEventListener("dragstart", event => {
+    const source = event.target.closest("[data-browser-drag-source]");
     if (!source) return;
-    event.dataTransfer.setData(dragType, "gallery-item");
-    if (source.getAttribute("aria-pressed") !== "true") send(source, "click");
+    event.dataTransfer.setData(dragType, source.dataset.browserDragSource);
+    send(source, "dragstart");
 });
-gallery.addEventListener("dragover", event => {
-    if (event.target.closest('button[data-control="drop-target"]') && event.dataTransfer.types.includes(dragType)) {
+root.addEventListener("dragover", event => {
+    if (event.target.closest("[data-browser-drop-target]") && event.dataTransfer.types.includes(dragType)) {
         event.preventDefault();
     }
 });
-gallery.addEventListener("drop", event => {
-    const target = event.target.closest('button[data-control="drop-target"]');
-    if (target && event.dataTransfer.getData(dragType) === "gallery-item") {
+root.addEventListener("drop", event => {
+    const target = event.target.closest("[data-browser-drop-target]");
+    if (target && event.dataTransfer.types.includes(dragType)
+        && event.dataTransfer.getData(dragType) === target.dataset.browserDropTarget) {
         event.preventDefault();
-        send(target, "click");
+        send(target, "drop");
     }
 });
 
-let focusRequest;
+const focusRequests = new WeakMap();
 function updateBrowserControls() {
-    const field = gallery.querySelector('[data-control^="focus-target-"]');
-    if (focusRequest && field && field.dataset.control !== focusRequest) field.focus();
-    focusRequest = field?.dataset.control;
-    const dialog = gallery.querySelector("dialog");
-    if (dialog && !dialog.open) dialog.showModal();
-    updateViewport();
+    for (const field of root.querySelectorAll("[data-browser-focus]")) {
+        const request = field.dataset.browserFocus;
+        if (focusRequests.has(field) && focusRequests.get(field) !== request) field.focus();
+        focusRequests.set(field, request);
+    }
+    const modal = root.querySelector("dialog[data-browser-modal]");
+    if (modal && !modal.open) modal.showModal();
+    updateMetrics();
 }
 
-gallery.addEventListener("cancel", event => {
+root.addEventListener("cancel", event => {
+    const dismiss = event.target.querySelector("[data-browser-dismiss]");
+    if (!dismiss) return;
     event.preventDefault();
-    send(event.target.querySelector('[data-control="dismiss"]'), "click");
+    send(dismiss, "click");
 }, true);
 
-function updateViewport() {
-    const readout = gallery.querySelector('[data-control="pane-width"]');
-    if (readout) readout.textContent = `Pane width: ${Math.round(readout.closest("[data-pane]").clientWidth)} px`;
-    const scheme = gallery.querySelector('[data-control="color-scheme"]');
-    if (scheme) scheme.textContent = theme.matches ? "Browser theme: dark" : "Browser theme: light";
+function updateMetrics() {
+    for (const output of root.querySelectorAll("[data-browser-metric]")) {
+        switch (output.dataset.browserMetric) {
+            case "container-width":
+                output.textContent = String(output.closest("[data-browser-key], [data-browser-root]").clientWidth);
+                break;
+            case "color-scheme":
+                output.textContent = theme.matches ? "dark" : "light";
+                break;
+        }
+    }
 }
 
-window.addEventListener("resize", updateViewport);
-theme.addEventListener("change", updateViewport);
+window.addEventListener("resize", updateMetrics);
+theme.addEventListener("change", updateMetrics);
 updateBrowserControls();

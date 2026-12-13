@@ -8,22 +8,6 @@ import Musl
 import Glibc
 #endif
 
-public struct GalleryEvent: Decodable, Sendable {
-    public let action: String
-    public let event: String
-    public let value: String
-    public let revision: Int
-    public let dark: Bool
-
-    public init(action: String, event: String, value: String, revision: Int, dark: Bool) {
-        self.action = action
-        self.event = event
-        self.value = value
-        self.revision = revision
-        self.dark = dark
-    }
-}
-
 public enum GalleryResult: Sendable {
     case fragment(String)
     case stale(String)
@@ -57,10 +41,11 @@ public struct GallerySession {
         if Int.random(in: 0..<64) == 0 { try? removeExpiredSessions() }
         let file = stateFile(id)
         let snapshot = try read(file)
-        return GalleryDocument.page(fragment: render(snapshot, dark: false))
+        return BrowserPage.document(title: "SwiftCrossUI Web Gallery", heading: "SwiftCrossUI Web",
+            eventPath: eventPath, stylesheet: "./gallery.css", fragment: render(snapshot, dark: false))
     }
 
-    public func send(_ event: GalleryEvent, session id: UUID) throws -> GalleryResult {
+    public func send(_ event: BrowserEvent, session id: UUID) throws -> GalleryResult {
         let file = stateFile(id)
         return try withLock(for: file) {
             var snapshot = try read(file)
@@ -81,9 +66,7 @@ public struct GallerySession {
     private func render(_ snapshot: Snapshot, dark: Bool) -> String {
         let model = GalleryModel(snapshot.state)
         let view = ServerView(GalleryPage(model: model), eventPath: eventPath, dark: dark)
-        return """
-            <div data-revision="\(snapshot.revision)">\(view.render())</div>
-            """
+        return BrowserPage.fragment(view.render(), revision: snapshot.revision, scope: snapshot.state.currentPane)
     }
 
     private func stateFile(_ id: UUID) -> URL {

@@ -1,5 +1,6 @@
 import Foundation
 import GalleryDemo
+import ServerBackend
 import Testing
 
 @MainActor
@@ -10,6 +11,8 @@ import Testing
     let otherID = UUID()
     var page = try GallerySession(directory: directory, eventPath: "./events").document(for: id)
     var revision = 0
+    #expect(page.contains("src=\"./browser-runtime.js\""))
+    #expect(page.contains("data-browser-root=\"./events\""))
 
     func action(before text: String, tag: String = "button") throws -> String {
         let closing = try #require(page.range(of: text))
@@ -23,7 +26,7 @@ import Testing
     func event(_ action: String, _ event: String = "click", value: String = "") throws {
         let request = try GallerySession(directory: directory, eventPath: "./events")
         let response = try request.send(
-            GalleryEvent(action: action, event: event, value: value, revision: revision, dark: false),
+            BrowserEvent(action: action, event: event, value: value, revision: revision, dark: false),
             session: id
         )
         guard case .fragment(let html) = response else {
@@ -38,7 +41,7 @@ import Testing
     try event(preview)
     #expect(page.contains("Clicks: 1"))
     let request = try GallerySession(directory: directory, eventPath: "./events")
-    let stale = try request.send(GalleryEvent(action: preview, event: "click", value: "", revision: 0, dark: false),
+    let stale = try request.send(BrowserEvent(action: preview, event: "click", value: "", revision: 0, dark: false),
         session: id)
     guard case .stale(let current) = stale else {
         Issue.record("A stale action should return the current fragment.")
@@ -51,7 +54,7 @@ import Testing
     let field = try action(before: "placeholder=\"Type here to try the field\"", tag: "input")
     try event(field, "submit", value: "<tag> & text")
     #expect(page.contains("Submitted: &lt;tag&gt; &amp; text"))
-    #expect(page.components(separatedBy: "data-control=\"pane\" data-events=\"click\"").count == 7)
+    #expect(page.contains("data-browser-key=\"Field editor\""))
 
     try event(action(before: "Control gallery</span>"))
     #expect(page.contains("<table"))
@@ -59,6 +62,10 @@ import Testing
     try event(action(before: "Increment</span>"))
     try event(action(before: "Coast</span>"))
     #expect(page.contains(">Coast</span>"))
+    try event(action(before: "Drag me</span>"), "dragstart")
+    #expect(page.contains("Picked up"))
+    try event(action(before: "Drop here</span>"), "drop")
+    #expect(page.contains("Drag me"))
 
     try event(action(before: "Inputs</span>"))
     let password = try action(before: "placeholder=\"Sample password\"", tag: "input")

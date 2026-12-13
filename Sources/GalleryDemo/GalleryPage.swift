@@ -57,7 +57,6 @@ public struct GalleryPage: View {
                         Button(item.rawValue) { model.binding(\.pane).wrappedValue = item }
                             .font(.system(size: 14, weight: .semibold))
                             .webPaneButton(isSelected: pane == item)
-                            .webControlMarker("pane")
                     }
                 }
             }

@@ -31,12 +31,11 @@ ssh "${ssh_options[@]}" "$host" '
     runtime="$HOME/.swiftcrossui-phoenix-demo"
     output=$(GALLERY_SESSION_DIRECTORY="$runtime/gallery-sessions" REQUEST_METHOD=GET "$runtime/GalleryCGI.new")
     printf "%s\n" "$output" | grep -q "Try this button"
-    mv "$runtime/GalleryCGI.new" "$runtime/GalleryCGI"
 '
 
 stage="$(mktemp -d /tmp/phoenix-gallery.XXXXXX)"
 trap 'rm -rf -- "$stage"' EXIT
-cp Sources/GalleryDemo/{gallery.css,gallery.js,sample.png} "$stage/"
+cp Sources/GalleryDemo/{gallery.css,sample.png} Sources/ServerBackend/browser-runtime.js "$stage/"
 cat > "$stage/gallery.cgi" <<WRAPPER
 #!/bin/sh
 umask 077
@@ -45,4 +44,9 @@ exec '$runtime/GalleryCGI'
 WRAPPER
 chmod 755 "$stage/gallery.cgi"
 rsync -rltz --delay-updates -e "$ssh_command" -- "$stage/" "$host:$public/"
+ssh "${ssh_options[@]}" "$host" '
+    set -eu
+    runtime="$HOME/.swiftcrossui-phoenix-demo"
+    mv "$runtime/GalleryCGI.new" "$runtime/GalleryCGI"
+'
 rsync -rtz -e "$ssh_command" -- Deploy/.htaccess "$host:$public/.htaccess"
