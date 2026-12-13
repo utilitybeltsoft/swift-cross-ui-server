@@ -1,4 +1,4 @@
-# SwiftCrossUI server-driven gallery
+# SwiftCrossUI Web Phoenix Approach
 
 This repository runs the six-pane gallery from the WebAssembly demo through
 a server-side SwiftCrossUI backend. Open the

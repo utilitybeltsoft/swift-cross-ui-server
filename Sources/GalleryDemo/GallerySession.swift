@@ -41,7 +41,8 @@ public struct GallerySession {
         if Int.random(in: 0..<64) == 0 { try? removeExpiredSessions() }
         let file = stateFile(id)
         let snapshot = try read(file)
-        return BrowserPage.document(title: "SwiftCrossUI Web Gallery", heading: "SwiftCrossUI Web",
+        let title = "SwiftCrossUI Web Phoenix Approach"
+        return BrowserPage.document(title: title, heading: title,
             eventPath: eventPath, stylesheet: "./gallery.css", fragment: render(snapshot, dark: false))
     }
 
