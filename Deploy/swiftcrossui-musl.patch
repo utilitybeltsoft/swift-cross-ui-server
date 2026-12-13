@@ -1,0 +1,10 @@
+--- a/Sources/SwiftCrossUI/State/DynamicKeyPath.swift
++++ b/Sources/SwiftCrossUI/State/DynamicKeyPath.swift
+@@ -3,5 +3,7 @@
+ #elseif canImport(Glibc)
+     import func Glibc.memcmp
++#elseif canImport(Musl)
++    import func Musl.memcmp
+ #elseif canImport(WinSDK)
+     import func WinSDK.memcmp
+ #elseif canImport(Android)

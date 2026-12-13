@@ -1,0 +1,5 @@
+DirectoryIndex counter.cgi
+
+<Files "counter.cgi">
+    SetHandler cgi-script
+</Files>
