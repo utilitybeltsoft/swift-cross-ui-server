@@ -10,13 +10,10 @@ let package = Package(
         .library(name: "ServerBackend", targets: ["ServerBackend"]),
         .executable(name: "GalleryServer", targets: ["GalleryServer"]),
         .executable(name: "GalleryCGI", targets: ["GalleryCGI"]),
-        .executable(name: "CounterServer", targets: ["CounterServer"]),
-        .executable(name: "CounterCGI", targets: ["CounterCGI"]),
     ],
     dependencies: [
         .package(name: "swift-cross-ui", path: swiftCrossUIPath),
         .package(url: "https://github.com/vapor/vapor.git", from: "4.110.1"),
-        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0"),
     ],
     targets: [
         .target(
@@ -31,31 +28,11 @@ let package = Package(
             dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")],
             resources: [.copy("sample.png"), .copy("gallery.css")]
         ),
-        .target(
-            name: "CounterDemo",
-            dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")]
-        ),
         .executableTarget(
             name: "GalleryServer",
             dependencies: ["GalleryDemo", "ServerBackend", .product(name: "Vapor", package: "vapor")]
         ),
         .executableTarget(name: "GalleryCGI", dependencies: ["GalleryDemo", "ServerBackend"]),
-        .executableTarget(
-            name: "CounterServer",
-            dependencies: [
-                "ServerBackend",
-                "CounterDemo",
-                .product(name: "Vapor", package: "vapor"),
-            ]
-        ),
-        .executableTarget(
-            name: "CounterCGI",
-            dependencies: [
-                "ServerBackend",
-                "CounterDemo",
-                .product(name: "Crypto", package: "swift-crypto"),
-            ]
-        ),
         .testTarget(
             name: "ServerBackendTests",
             dependencies: [
