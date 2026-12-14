@@ -8,12 +8,10 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [
         .library(name: "ServerBackend", targets: ["ServerBackend"]),
-        .executable(name: "GalleryServer", targets: ["GalleryServer"]),
-        .executable(name: "GalleryCGI", targets: ["GalleryCGI"]),
+        .library(name: "ServerHosting", targets: ["ServerHosting"]),
     ],
     dependencies: [
         .package(name: "swift-cross-ui", path: swiftCrossUIPath),
-        .package(url: "https://github.com/vapor/vapor.git", from: "4.110.1"),
     ],
     targets: [
         .target(
@@ -24,22 +22,12 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .target(
-            name: "GalleryDemo",
-            dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")],
-            resources: [.copy("sample.png"), .copy("gallery.css")]
+            name: "ServerHosting",
+            dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")]
         ),
-        .executableTarget(
-            name: "GalleryServer",
-            dependencies: ["GalleryDemo", "ServerBackend", .product(name: "Vapor", package: "vapor")]
-        ),
-        .executableTarget(name: "GalleryCGI", dependencies: ["GalleryDemo", "ServerBackend"]),
         .testTarget(
             name: "ServerBackendTests",
-            dependencies: [
-                "GalleryDemo",
-                "ServerBackend",
-                .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
-            ]
+            dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")]
         ),
     ]
 )

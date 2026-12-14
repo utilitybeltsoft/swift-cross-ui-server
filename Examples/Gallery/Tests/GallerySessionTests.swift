@@ -9,7 +9,7 @@ import Testing
     defer { try? FileManager.default.removeItem(at: directory) }
     let id = UUID()
     let otherID = UUID()
-    var page = try GallerySession(directory: directory, eventPath: "./events").document(for: id)
+    var page = try GallerySession.open(directory: directory, eventPath: "./events").document(for: id)
     var revision = 0
     #expect(page.contains("src=\"./browser-runtime.js\""))
     #expect(page.contains("data-browser-root=\"./events\""))
@@ -24,7 +24,7 @@ import Testing
     }
 
     func event(_ action: String, _ event: String = "click", value: String = "") throws {
-        let request = try GallerySession(directory: directory, eventPath: "./events")
+        let request = try GallerySession.open(directory: directory, eventPath: "./events")
         let response = try request.send(
             BrowserEvent(action: action, event: event, value: value, revision: revision, dark: false),
             session: id
@@ -40,7 +40,7 @@ import Testing
     let preview = try action(before: "Try this button</span>")
     try event(preview)
     #expect(page.contains("Clicks: 1"))
-    let request = try GallerySession(directory: directory, eventPath: "./events")
+    let request = try GallerySession.open(directory: directory, eventPath: "./events")
     let stale = try request.send(BrowserEvent(action: preview, event: "click", value: "", revision: 0, dark: false),
         session: id)
     guard case .stale(let current) = stale else {

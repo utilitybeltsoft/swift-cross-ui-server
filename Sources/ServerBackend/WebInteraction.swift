@@ -53,15 +53,25 @@ extension Text {
     }
 }
 
-public struct WebSampleImage: View {
+/// Displays a browser-served image with dimensions available during Swift layout.
+public struct WebImage: View {
+    private let source: String
+    private let alt: String
+    private let width: Int
+    private let height: Int
     public let body = EmptyView()
-    public init() {}
+    public init(source: String, alt: String, width: Int, height: Int) {
+        self.source = source
+        self.alt = alt
+        self.width = width
+        self.height = height
+    }
 
     public func asWidget<Backend: BaseAppBackend>(
         _ children: any ViewGraphNodeChildren, backend: Backend
     ) -> Backend.Widget {
         let image = HTMLWidget("img")
-        image.attributes = ["src": "./sample.png", "alt": "Sample PNG", "width": "64", "height": "48"]
+        image.attributes = ["src": source, "alt": alt, "width": String(width), "height": String(height)]
         return AnyWidget(image).into()
     }
 
@@ -69,7 +79,7 @@ public struct WebSampleImage: View {
         _ widget: Backend.Widget, children: any ViewGraphNodeChildren, proposedSize: ProposedViewSize,
         environment: EnvironmentValues, backend: Backend
     ) -> ViewLayoutResult {
-        .leafView(size: ViewSize(64, 48))
+        .leafView(size: ViewSize(Double(width), Double(height)))
     }
 
     public func commit<Backend: BaseAppBackend>(

@@ -1,0 +1,59 @@
+# SwiftCrossUI Web Phoenix Approach
+
+This package contains the six-pane [live gallery](https://utilitybelt.software/apps/swiftcrossui/web-phoenix-demo/).
+Its views and assets are in [Sources/GalleryDemo](Sources/GalleryDemo).
+It uses the reusable libraries from the repository root.
+
+## Run locally
+
+Use Swift 6.4 and an upstream SwiftCrossUI checkout next to this repository.
+Set `SWIFTCROSSUI_SOURCE` to an absolute path to use another checkout.
+Run the following command from this directory.
+
+```sh
+swift run --build-system native --disable-experimental-prebuilts GalleryServer
+```
+
+Open [the local gallery](http://127.0.0.1:8781/). Run
+`swift test --build-system native --disable-experimental-prebuilts` here
+to check gallery interactions, session isolation, and stale requests.
+
+## Follow a request
+
+[GalleryServer.swift](Sources/GalleryServer/GalleryServer.swift) starts
+Vapor and handles events at `/events`.
+[GalleryCGI.swift](Sources/GalleryCGI/GalleryCGI.swift) uses the shared
+CGI handler. Apache runs it through the generated `gallery.cgi` wrapper
+on the public host.
+
+Both wire up [GallerySession.swift](Sources/GalleryDemo/GallerySession.swift),
+which supplies the state and view to the shared session handler.
+For example, the [Button editor](Sources/GalleryDemo/ButtonStyleEditor.swift)
+binds its Corner radius slider to a Swift setting. The browser sends
+the slider value, the backend invokes the Swift callback, and the browser
+applies the resulting HTML. The gallery's sample password field sends
+only a character count. Session snapshots expire 24 hours after the
+last successful edit.
+
+## Deploy this gallery on the shared Linux host
+
+For general build and hosting choices, see
+[Building and hosting a Swift server executable](../../Docs/SwiftServerDeployment.md).
+The current SwiftCrossUI checkout needs a small
+[musl import patch](../../Docs/Patches/swiftcrossui-musl.patch) for this build.
+Apply it to a disposable copy of the SwiftCrossUI checkout and point
+`SWIFTCROSSUI_SOURCE` at that copy.
+
+```sh
+SWIFTCROSSUI_SOURCE=/absolute/path/to/patched/swift-cross-ui-main \
+swift build --build-system native --scratch-path .build/linux \
+    --swift-sdk x86_64-swift-linux-musl --disable-experimental-prebuilts \
+    --product GalleryCGI -Xlinker -s
+Deploy/deploy-gallery.sh .build/linux/x86_64-swift-linux-musl/debug/GalleryCGI
+```
+
+The [deploy script](Deploy/deploy-gallery.sh) is specific to the existing
+`web-phoenix-demo` URL. It uploads the executable outside the web root,
+checks it with a CGI GET, and generates the public `gallery.cgi` shell
+wrapper. Apache starts the executable through that wrapper. The shared
+browser script, gallery CSS, and sample PNG are served as static files.

@@ -32,29 +32,18 @@ public struct GalleryState: Codable {
     public var currentPane: String { pane.rawValue }
 }
 
-@MainActor
-public final class GalleryModel {
-    public private(set) var state: GalleryState
-
-    public init(_ state: GalleryState) { self.state = state }
-
-    func binding<Value>(_ keyPath: WritableKeyPath<GalleryState, Value>) -> Binding<Value> {
-        Binding(get: { self.state[keyPath: keyPath] }, set: { self.state[keyPath: keyPath] = $0 })
-    }
-}
-
 public struct GalleryPage: View {
-    let model: GalleryModel
+    @Binding var state: GalleryState
 
-    public init(model: GalleryModel) { self.model = model }
+    public init(state: Binding<GalleryState>) { _state = state }
 
     public var body: some View {
-        let pane = model.state.pane
+        let pane = state.pane
         VStack(alignment: .leading, spacing: 12) {
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
                     ForEach(Pane.allCases, id: \.self) { item in
-                        Button(item.rawValue) { model.binding(\.pane).wrappedValue = item }
+                        Button(item.rawValue) { state.pane = item }
                             .font(.system(size: 14, weight: .semibold))
                             .webPaneButton(isSelected: pane == item)
                     }
@@ -73,15 +62,15 @@ public struct GalleryPage: View {
     private func activePane(_ pane: Pane) -> some View {
         switch pane {
             case .buttons:
-                ButtonStyleEditor(settings: model.binding(\.buttonSettings),
-                    clicks: model.binding(\.previewClicks))
+                ButtonStyleEditor(settings: $state.buttonSettings,
+                    clicks: $state.previewClicks)
             case .fields:
-                TextFieldStyleEditor(settings: model.binding(\.fieldSettings), text: model.binding(\.fieldText),
-                    submitted: model.binding(\.submittedFieldText))
-            case .gallery: ControlGallery(values: model.binding(\.controls))
-            case .inputs: InputsPane(values: model.binding(\.inputs))
-            case .appearance: AppearancePane(values: model.binding(\.appearance))
-            case .behavior: BehaviorPane(values: model.binding(\.behavior))
+                TextFieldStyleEditor(settings: $state.fieldSettings, text: $state.fieldText,
+                    submitted: $state.submittedFieldText)
+            case .gallery: ControlGallery(values: $state.controls)
+            case .inputs: InputsPane(values: $state.inputs)
+            case .appearance: AppearancePane(values: $state.appearance)
+            case .behavior: BehaviorPane(values: $state.behavior)
         }
     }
 }

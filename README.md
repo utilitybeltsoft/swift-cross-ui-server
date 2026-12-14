@@ -1,84 +1,39 @@
-# SwiftCrossUI Web Phoenix Approach
+# SwiftCrossUI server backend
 
-This repository runs the six-pane gallery from the WebAssembly demo through
-a server-side SwiftCrossUI backend. Open the
-[live gallery](https://utilitybelt.software/apps/swiftcrossui/web-phoenix-demo/).
-The gallery defines its views, state, and actions in Swift and uses the
-shared browser runtime from the backend.
+This repository contains a reusable SwiftCrossUI HTML backend and a separate
+[gallery demo](Examples/Gallery/README.md).
 
-## Run locally
+| Location | What it contains |
+| --- | --- |
+| [Sources/ServerBackend](Sources/ServerBackend) | SwiftCrossUI widgets rendered as HTML, the browser event format, and one shared browser script. |
+| [Sources/ServerHosting](Sources/ServerHosting) | Optional hosting support for rebuilding a SwiftCrossUI view from saved session state on each request. It also provides a CGI request handler. |
+| [Examples/Gallery](Examples/Gallery) | An independent Swift package that uses the two libraries. It contains the gallery views, assets, Vapor and CGI executables, and its own deploy script. |
+| [Docs/SwiftServerDeployment.md](Docs/SwiftServerDeployment.md) | How to build and host an ordinary Swift server executable or a SwiftCrossUI web app. |
 
-Use Swift 6.4 and the upstream SwiftCrossUI checkout at
-`../swift-cross-ui-main`. Set `SWIFTCROSSUI_SOURCE` to use another checkout.
+## Use the backend in another SwiftCrossUI app
 
-```sh
-swift run --build-system native --disable-experimental-prebuilts GalleryServer
-```
+Add this package as a dependency and import `ServerBackend` in the app's
+target. Use [ServerView](Sources/ServerBackend/ServerView.swift) to render a
+SwiftCrossUI view as HTML and dispatch events to its controls. Use
+[BrowserPage](Sources/ServerBackend/BrowserPage.swift) to wrap the HTML in a
+document and serve the bundled browser script.
 
-Open the [local gallery](http://127.0.0.1:8781/).
-Run `swift test --build-system native --disable-experimental-prebuilts` to
-check Swift actions, HTML escaping, session isolation, and stale requests.
+For requests that start a fresh process, add the `ServerHosting` product.
+[BrowserSession](Sources/ServerHosting/BrowserSession.swift) takes a
+`Codable` state value and a Swift view that receives a binding to it.
+[CGIHost](Sources/ServerHosting/CGIHost.swift) reads the CGI request and
+writes the response. An app can also connect the session handler to its
+own HTTP server. The gallery shows both entry points.
 
-## Follow one interaction
+## Test the backend
 
-1. [ButtonStyleEditor](Sources/GalleryDemo/ButtonStyleEditor.swift) creates a
-   SwiftCrossUI slider bound to the preview button's corner radius.
-2. [HTMLBackend](Sources/ServerBackend/HTMLBackend+Controls.swift) renders
-   that slider as an HTML range input and registers a Swift callback for it.
-3. The shared [browser runtime](Sources/ServerBackend/browser-runtime.js)
-   sends the input's identifier and value to the server. CSS handles the
-   responsive layout.
-4. [GallerySession](Sources/GalleryDemo/GallerySession.swift) loads the
-   session's state and recreates the SwiftCrossUI view. It looks up the
-   callback by the input's identifier. The callback changes the Swift state
-   through the binding.
-5. Swift renders the updated HTML and the browser applies it in place. The
-   slider stays in the page so it can keep focus during updates.
-
-[GalleryPage](Sources/GalleryDemo/GalleryPage.swift) owns the choice of pane
-and binds the editors to the session state. [HTMLWidget](Sources/ServerBackend/HTMLWidget.swift)
-serializes backend widgets into HTML. The shared backend implements the
-SwiftCrossUI features used by the gallery.
-
-## Where to put new behavior
-
-Write app behavior in the Swift view. In
-[the Behavior pane](Sources/GalleryDemo/FeaturePanes.swift), the "Focus field"
-button increments a Swift state value. The text field declares
-`.webFocusRequest(focusRequest)`. When the backend sends a new request
-number for that field, the shared runtime calls the browser's `focus()`
-method. When a user presses Escape in a dialog, the runtime
-forwards the Swift action from the button marked `.webDialogDismissButton()`.
-
-[BrowserPage](Sources/ServerBackend/BrowserPage.swift) adds the runtime to
-the app's HTML and defines the event request and fragment format. The
-runtime gives the backend access to browser APIs and applies new HTML.
-The app target supplies Swift views and callbacks. It can optionally
-supply its own stylesheet and assets. Adding an app that uses the existing
-controls and modifiers requires no JavaScript or runtime changes.
-
-## Deploy on the shared host
-
-Vapor serves the local gallery. On the shared host, Apache starts
-[GalleryCGI](Sources/GalleryCGI/GalleryCGI.swift) for each request. Both use
-the same session handler and Swift views. The browser gets initial HTML,
-CSS, a small event script, and the sample PNG. Each gallery action makes an
-HTTP request. The CGI process saves the session in a private directory
-outside the web root. The sample password field sends only the character
-count. Session snapshots expire 24 hours after the last successful edit.
-
-For the static Linux SDK, apply [the musl import patch](Deploy/swiftcrossui-musl.patch)
-to a disposable copy of the upstream SwiftCrossUI source. Point
-`SWIFTCROSSUI_SOURCE` at that copy and build the Linux executable.
+Use Swift 6.4 and an upstream SwiftCrossUI checkout at
+`../swift-cross-ui-main`. Set `SWIFTCROSSUI_SOURCE` to an absolute path to
+use another checkout.
 
 ```sh
-SWIFTCROSSUI_SOURCE=/path/to/patched/swift-cross-ui-main \
-swift build --build-system native --scratch-path .build/linux \
-    --swift-sdk x86_64-swift-linux-musl --disable-experimental-prebuilts \
-    --product GalleryCGI -Xlinker -s
-Deploy/deploy-gallery.sh .build/linux/x86_64-swift-linux-musl/debug/GalleryCGI
+swift test --build-system native --disable-experimental-prebuilts
 ```
 
-The deploy script uploads the executable outside the web root, checks it
-with a CGI GET, and publishes the wrapper and browser assets in the
-existing `web-phoenix-demo` directory.
+Vapor is a dependency of the gallery package. The two library products
+can be built independently of the demo.

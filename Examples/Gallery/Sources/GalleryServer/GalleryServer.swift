@@ -1,6 +1,7 @@
 import Foundation
 import GalleryDemo
 import ServerBackend
+import ServerHosting
 import Vapor
 
 @main
@@ -22,14 +23,14 @@ struct GalleryServer {
     @MainActor private static func configure(_ app: Application) throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("swiftcrossui-gallery-\(UUID().uuidString)", isDirectory: true)
-        let session = try GallerySession(directory: directory, eventPath: "./events")
+        let session = try GallerySession.open(directory: directory, eventPath: "./events")
 
         app.get { request async throws -> Response in
             let id = await sessionID(request) ?? UUID()
             let html = try await session.document(for: id)
             let response = htmlResponse(html)
             response.headers.add(name: .setCookie, value:
-                "swiftcrossui-gallery=\(id.uuidString); Path=/; HttpOnly; SameSite=Lax")
+                "\(GallerySession.cookieName)=\(id.uuidString); Path=/; HttpOnly; SameSite=Lax")
             return response
         }
 

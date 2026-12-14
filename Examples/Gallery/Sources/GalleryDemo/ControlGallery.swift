@@ -73,7 +73,7 @@ struct ControlGallery: View {
                 ProgressView(value: Double(values.level) / 100)
                     .webControlLabel("Sample progress")
             case .image:
-                WebSampleImage()
+                WebImage(source: "./sample.png", alt: "Sample PNG", width: 64, height: 48)
             case .dragAndDrop:
                 HStack(spacing: 8) {
                     Button(values.pickedUp ? "Picked up" : "Drag me") {
