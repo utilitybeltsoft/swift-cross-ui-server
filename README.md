@@ -3,6 +3,12 @@
 This repository contains a reusable SwiftCrossUI HTML backend and a separate
 [gallery demo](Examples/Gallery/README.md).
 
+> **Using `BrowserSession`?** Keep values that must survive a click in the
+> session's `Codable` state. `BrowserSession` builds a fresh view for the event
+> response, so a counter stored in view-local `@State` will show its initial
+> value again. Update the binding passed to the content closure instead.
+> A `ServerView` that you keep alive across events retains its local `@State`.
+
 | Location | What it contains |
 | --- | --- |
 | [Sources/ServerBackend](Sources/ServerBackend) | SwiftCrossUI widgets rendered as HTML, the browser event format, and one shared browser script. |
@@ -24,6 +30,22 @@ For requests that start a fresh process, add the `ServerHosting` product.
 [CGIHost](Sources/ServerHosting/CGIHost.swift) reads the CGI request and
 writes the response. An app can also connect the session handler to its
 own HTTP server. The gallery shows both entry points.
+
+For example, this counter saves each click in the session. In a child view,
+accept the same binding with `@Binding var count: Int`.
+
+```swift
+let session = try BrowserSession(
+    directory: directory, eventPath: "/events", title: "Counter",
+    initialState: { 0 }
+) { count in
+    Button("Count: \(count.wrappedValue)") { count.wrappedValue += 1 }
+}
+```
+
+In debug builds, `BrowserSession` warns on standard error when an event
+updates view-local `@State`. The warning identifies the view and property
+and omits the stored value.
 
 ## Test the backend
 

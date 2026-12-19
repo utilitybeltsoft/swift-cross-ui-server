@@ -21,8 +21,15 @@ public protocol BrowserSessionHandling: Sendable {
     func send(_ event: BrowserEvent, session id: UUID) throws -> BrowserResult
 }
 
-/// Both HTTP entry points run one event against a snapshot. The shared host
-/// starts separate CGI processes, so the file lock spans read, action and save.
+/// Handles browser requests using a saved snapshot of the session's `Codable` state.
+///
+/// - Important: Each event runs on a temporary view. The response is rendered
+///   from a fresh view, so changes to view-local `@State` are lost even before
+///   the next request. Store persistent values in the session state and pass
+///   bindings to child views with `@Binding`. Debug builds warn on standard
+///   error when an event updates local `@State`.
+///
+/// A file lock spans the read, action, and save across separate CGI processes.
 @MainActor
 public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandling {
     private let directory: URL
@@ -34,6 +41,12 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     private let scope: (State) -> String
     private let content: (Binding<State>) -> Content
     private let lifetime: TimeInterval = 86_400
+
+    #if DEBUG
+    var logWarning: (String) -> Void = { message in
+        FileHandle.standardError.write(Data("BrowserSession warning: \(message)\n".utf8))
+    }
+    #endif
 
     private struct Snapshot: Codable {
         var revision = 0
@@ -84,12 +97,23 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             let state = RequestState(snapshot.state)
             let view = makeView(state, dark: event.dark)
             _ = view.render()
-            guard view.dispatch(event.action, event: event.event, value: event.value) else { return .invalid }
+            guard dispatch(event, to: view) else { return .invalid }
             snapshot.state = state.value
             snapshot.revision += 1
             try JSONEncoder().encode(snapshot).write(to: file, options: .atomic)
             return .fragment(render(snapshot, dark: event.dark))
         }
+    }
+
+    private func dispatch(_ event: BrowserEvent, to view: ServerView<Content>) -> Bool {
+        #if DEBUG
+        let observations = view.observeLocalStateChanges { [logWarning] property in
+            logWarning("This event updated @State \(property). The response uses a fresh view. "
+                + "Use the session binding to keep this change.")
+        }
+        defer { observations.forEach { $0.cancel() } }
+        #endif
+        return view.dispatch(event.action, event: event.event, value: event.value)
     }
 
     private func render(_ snapshot: Snapshot, dark: Bool) -> String {

@@ -1,12 +1,17 @@
 import Foundation
 import ServerBackend
-import ServerHosting
+@testable import ServerHosting
 import SwiftCrossUI
 import Testing
 
 private struct Counter: Codable {
     var count = 0
     var step = 1
+}
+
+private func firstAction(in page: String) throws -> String {
+    let attribute = try #require(page.range(of: "data-action=\""))
+    return String(page[attribute.upperBound...].prefix { $0 != "\"" })
 }
 
 @MainActor
@@ -31,8 +36,7 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
     let page = try session.document(for: id)
     #expect(page.contains("Count: 0"))
     #expect(page.contains(#"data-revision="0""#))
-    let attribute = try #require(page.range(of: "data-action=\""))
-    let action = String(page[attribute.upperBound...].prefix { $0 != "\"" })
+    let action = try firstAction(in: page)
     func click(revision: Int) throws -> BrowserResult {
         try session.send(BrowserEvent(action: action, event: "click", value: "", revision: revision,
             dark: false), session: id)
@@ -67,4 +71,50 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
     try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
 
     #expect(throws: CocoaError.self) { try session.document(for: id) }
+}
+
+private struct CounterButton: View {
+    @State private var local = 0
+    let saved: Binding<Int>
+    let useLocalState: Bool
+
+    var body: some View {
+        Button("Count: \(useLocalState ? local : saved.wrappedValue)") {
+            if useLocalState {
+                local += 1
+            } else {
+                saved.wrappedValue += 1
+            }
+        }
+    }
+}
+
+@MainActor
+@Test(arguments: [true, false])
+func onlySessionBindingsSurviveAnEvent(useLocalState: Bool) throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var session = try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+        initialState: { 0 }
+    ) { saved in
+        VStack { CounterButton(saved: saved, useLocalState: useLocalState) }
+    }
+    #if DEBUG
+    var warnings: [String] = []
+    session.logWarning = { warnings.append($0) }
+    #endif
+    let id = UUID()
+    let action = try firstAction(in: session.document(for: id))
+    for revision in 0..<3 {
+        let event = BrowserEvent(action: action, event: "click", value: "", revision: revision, dark: false)
+        guard case .fragment(let html) = try session.send(event, session: id) else {
+            Issue.record("Expected a counter update.")
+            return
+        }
+        #expect(html.contains("Count: \(useLocalState ? 0 : revision + 1)"))
+    }
+    #if DEBUG
+    #expect(warnings.count == (useLocalState ? 3 : 0))
+    #expect(warnings.allSatisfy { $0.contains("@State CounterButton.local") && $0.contains("session binding") })
+    #endif
 }
