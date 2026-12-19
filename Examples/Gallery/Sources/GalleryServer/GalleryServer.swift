@@ -40,7 +40,12 @@ struct GalleryServer {
             return response
         }
 
-        app.on(.POST, "events", body: .collect(maxSize: "8kb")) { request async throws -> Response in
+        // Vapor rejects streams at the collection limit and skips collection for buffered bodies.
+        let streamLimit = ByteCount(value: BrowserEvent.maximumBodyBytes + 1)
+        app.on(.POST, "events", body: .collect(maxSize: streamLimit)) { request async throws -> Response in
+            guard (request.body.data?.readableBytes ?? 0) <= BrowserEvent.maximumBodyBytes else {
+                throw Abort(.payloadTooLarge)
+            }
             guard request.headers.first(name: BrowserEvent.header) == "1",
                 let id = signer.verifiedID(for: request.cookies[cookieName]?.string, name: cookieName)
             else {

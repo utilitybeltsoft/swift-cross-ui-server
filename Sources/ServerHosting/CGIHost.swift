@@ -46,7 +46,8 @@ public enum CGIHost {
             case "POST":
                 guard request["HTTP_X_SWIFTCROSSUI_EVENT"] == "1",
                     let id = session.cookieSigner.verifiedID(for: value, name: cookieName),
-                    let length = request["CONTENT_LENGTH"].flatMap(Int.init), (1...8192).contains(length),
+                    let length = request["CONTENT_LENGTH"].flatMap(Int.init),
+                    (1...BrowserEvent.maximumBodyBytes).contains(length),
                     let event = try? JSONDecoder().decode(BrowserEvent.self,
                         from: FileHandle.standardInput.readData(ofLength: length)),
                     event.event != BrowserEvent.passwordSubmit

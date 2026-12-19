@@ -3,6 +3,8 @@ import Foundation
 /// The request sent by the shared browser runtime.
 public struct BrowserEvent: Decodable, Sendable {
     public static let header = "X-SwiftCrossUI-Event"
+    /// Inclusive byte limit for a complete JSON event in the CGI and Vapor hosts.
+    public static let maximumBodyBytes = 8_192
     /// Hosts must accept this event only over HTTPS. Its value is a password.
     public static let passwordSubmit = "password-submit"
     /// Render the current revision in the requested scheme without dispatching an action.

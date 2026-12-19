@@ -18,6 +18,11 @@ Open [the local gallery](http://127.0.0.1:8781/). Run
 `swift test --build-system native --disable-experimental-prebuilts` here
 to check gallery interactions, session isolation, and stale requests.
 
+Both hosts accept JSON events up to 8,192 bytes, including the event
+metadata. After the debug build, run
+`bash IntegrationTests/event-limits.sh` to check CGI and both fixed-length
+and chunked Vapor requests. The test uses curl and a private Unix socket.
+
 ## Follow a request
 
 [GalleryServer.swift](Sources/GalleryServer/GalleryServer.swift) starts
