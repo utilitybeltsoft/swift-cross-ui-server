@@ -15,7 +15,8 @@ function send(control, event, value = "") {
     if (event === "input" && last?.event === event && last.action === action && last.scope === scope) {
         last.value = value;
     } else {
-        queue.push({ action, event, value, scope });
+        const passwordField = event === "password-submit" ? control : null;
+        queue.push({ action, event, value, scope, passwordField });
     }
     void flush();
 }
@@ -28,7 +29,22 @@ async function flush() {
         const fragment = root.firstElementChild;
         if (message.scope !== fragment.dataset.browserScope) continue;
         try {
-            const response = await fetch(root.dataset.browserRoot, {
+            const endpoint = new URL(root.dataset.browserRoot, document.baseURI);
+            const field = message.passwordField;
+            if (field) {
+                if (!root.contains(field) || field.disabled || field.value !== message.value) continue;
+                if (location.protocol !== "https:" || endpoint.protocol !== "https:" || endpoint.origin !== location.origin) {
+                    status.textContent = "Passwords require an HTTPS page and an event URL on the same site.";
+                    continue;
+                }
+                if (new TextEncoder().encode(message.value).length > 1024) {
+                    status.textContent = "The password exceeds the 1,024-byte limit.";
+                    continue;
+                }
+                field.value = "";
+            }
+            const response = await fetch(endpoint, {
+                ...(field ? { mode: "same-origin", redirect: "error" } : {}),
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-SwiftCrossUI-Event": "1" },
                 body: JSON.stringify({
@@ -69,7 +85,11 @@ async function flush() {
 
 function syncNode(node, next) {
     if (!node.isEqualNode(next)) {
-        if (node.nodeName !== next.nodeName || node.nodeType !== next.nodeType
+        // Never carry a password into a replacement field, especially a text input.
+        const changedPassword = (node.type === "password" || next.type === "password")
+            && (node.type !== next.type || node.dataset.action !== next.dataset.action
+                || node.dataset.events !== next.dataset.events || node.placeholder !== next.placeholder);
+        if (changedPassword || node.nodeName !== next.nodeName || node.nodeType !== next.nodeType
             || (node.dataset?.browserKey !== next.dataset?.browserKey)) {
             node.replaceWith(next.cloneNode(true));
             return;
@@ -108,11 +128,14 @@ root.addEventListener("submit", event => {
 });
 
 const segments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
-root.addEventListener("input", ({ target }) => {
-    const value = target.type === "password"
+function inputValue(target) {
+    return target.type === "password"
         ? String(segments ? [...segments.segment(target.value)].length : Array.from(target.value).length)
         : target.value;
-    if (target.matches("textarea, input[data-events~=input]")) send(target, "input", value);
+}
+
+root.addEventListener("input", ({ target }) => {
+    if (target.matches("textarea, input[data-events~=input]")) send(target, "input", inputValue(target));
 });
 
 root.addEventListener("change", ({ target }) => {
@@ -124,9 +147,13 @@ root.addEventListener("change", ({ target }) => {
 
 root.addEventListener("keydown", event => {
     const { target, key } = event;
-    if (key === "Enter" && !event.isComposing && target.matches('input[type="text"]')) {
+    if (key === "Enter" && !event.isComposing && target.matches('input[type="text"], input[type="password"]')) {
         event.preventDefault();
-        send(target, "submit", target.value);
+        if (target.matches("input[type=password][data-events~=password-submit]")) {
+            if (!event.repeat) send(target, "password-submit", target.value);
+        } else {
+            send(target, "submit", inputValue(target));
+        }
     }
     const list = target.closest("[data-browser-selection-list]");
     if (!list || !["ArrowUp", "ArrowDown", "Home", "End"].includes(key)) return;

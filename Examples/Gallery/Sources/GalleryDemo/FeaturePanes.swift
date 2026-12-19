@@ -29,6 +29,7 @@ struct InputsPane: View {
             Text("Inputs").webHeading(level: 2).font(.title2)
             HStack(spacing: 12) {
                 SecureField("Sample password", text: $values.password)
+                    .webSecureFieldMode(.lengthOnly)
                     .webControlLabel("Sample password")
                     .frame(width: 180.0)
                 Text("\(values.password.count) characters")

@@ -5,17 +5,38 @@ public enum BrowserMetric: String, Sendable {
     case colorScheme = "color-scheme"
 }
 
+/// Controls what a web `SecureField` delivers to its binding.
+public enum WebSecureFieldMode: Sendable {
+    /// Keep edits in the browser. On Enter, send the password over same-origin
+    /// HTTPS, set the binding, run `onSubmit`, then clear the binding.
+    case submit
+    /// Send only a character count. The binding receives one bullet per character.
+    case lengthOnly
+}
+
 enum BrowserDragAction {
     case source(group: String, action: () -> Void)
     case target(group: String, action: () -> Void)
 }
 
 extension EnvironmentValues {
+    @Entry var webSecureFieldMode: WebSecureFieldMode? = nil
     @Entry var browserMetric: BrowserMetric? = nil
     @Entry var browserFocusRequest: Int? = nil
     @Entry var browserDismissButton = false
     @Entry var browserTextClass: String? = nil
     @Entry var browserDragAction: BrowserDragAction? = nil
+}
+
+@MainActor
+extension SecureField {
+    /// A field with an `onSubmit` handler (including an inherited handler)
+    /// defaults to `.submit`. Other fields default to `.lengthOnly`.
+    /// Read a submitted password synchronously in the handler. Do not copy
+    /// it into session state, rendered content, or logs.
+    public func webSecureFieldMode(_ mode: WebSecureFieldMode) -> some View {
+        environment(\.webSecureFieldMode, mode)
+    }
 }
 
 extension View {

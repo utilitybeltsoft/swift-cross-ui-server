@@ -13,8 +13,7 @@ extension HTMLBackend {
     func updateTextField(_ widget: Widget, placeholder: String, environment: EnvironmentValues,
         onChange: @escaping (String) -> Void, onSubmit: @escaping () -> Void
     ) {
-        widget.attributes["placeholder"] = placeholder
-        updateControl(widget, environment: environment)
+        configureTextField(widget, placeholder: placeholder, environment: environment)
         widget.events["input"] = environment.isEnabled ? { value in
             guard value.utf8.count <= 1024 else { return false }
             onChange(value)
@@ -25,6 +24,11 @@ extension HTMLBackend {
             onSubmit()
             return true
         } : nil
+    }
+
+    private func configureTextField(_ widget: Widget, placeholder: String, environment: EnvironmentValues) {
+        widget.attributes["placeholder"] = placeholder
+        updateControl(widget, environment: environment)
         if let appearance = environment.webTextFieldAppearance {
             widget.attributes["class"] = "styled-field"
             applyTypography(to: widget, environment: environment, family: appearance.fontFamily)
@@ -42,14 +46,37 @@ extension HTMLBackend {
     func updateSecureField(_ widget: Widget, placeholder: String, environment: EnvironmentValues,
         onChange: @escaping (String) -> Void, onSubmit: @escaping () -> Void
     ) {
-        updateTextField(widget, placeholder: placeholder, environment: environment,
-            onChange: { count in
-                if let count = Int(count), (0...256).contains(count) {
-                    onChange(String(repeating: "•", count: count))
+        configureTextField(widget, placeholder: placeholder, environment: environment)
+        let mode = environment.webSecureFieldMode ?? (environment.onSubmit == nil ? .lengthOnly : .submit)
+        widget.attributes["autocomplete"] = mode == .submit ? "current-password" : "off"
+        widget.attributes["maxlength"] = mode == .lengthOnly ? "256" : nil
+        widget.events.removeAll()
+        guard environment.isEnabled else { return }
+        switch mode {
+            case .submit:
+                // A distinct event prevents a queued password reaching a text
+                // field that later occupies the same position in the view.
+                widget.events[BrowserEvent.passwordSubmit] = { value in
+                    guard value.utf8.count <= 1024 else { return false }
+                    onChange(value)
+                    defer { onChange("") }
+                    onSubmit()
+                    return true
                 }
-            }, onSubmit: onSubmit)
-        widget.attributes["autocomplete"] = "off"
-        widget.attributes["maxlength"] = "256"
+            case .lengthOnly:
+                let update: (String) -> Bool = { value in
+                    guard let count = Int(value), (0...256).contains(count), String(count) == value
+                    else { return false }
+                    onChange(String(repeating: "•", count: count))
+                    return true
+                }
+                widget.events["input"] = update
+                widget.events["submit"] = { value in
+                    guard update(value) else { return false }
+                    onSubmit()
+                    return true
+                }
+        }
     }
 
     func setContent(ofSecureField widget: Widget, to content: String) {}

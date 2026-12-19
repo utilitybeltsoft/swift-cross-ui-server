@@ -3,6 +3,8 @@ import Foundation
 /// The request sent by the shared browser runtime.
 public struct BrowserEvent: Decodable, Sendable {
     public static let header = "X-SwiftCrossUI-Event"
+    /// Hosts must accept this event only over HTTPS. Its value is a password.
+    public static let passwordSubmit = "password-submit"
 
     public let action: String
     public let event: String

@@ -58,6 +58,39 @@ In debug builds, `BrowserSession` warns on standard error when an event
 updates view-local `@State`. The warning identifies the view and property
 and omits the stored value.
 
+## Password submission
+
+Pressing Enter in a `SecureField` with an `onSubmit` handler sends the
+password once to the app's HTTPS event endpoint. Typing stays in the browser.
+Read the binding during the synchronous callback. The backend clears it
+before rendering or saving the next session snapshot.
+
+```swift
+SecureField("Password", text: login.password)
+    .onSubmit {
+        login.wrappedValue.signedIn = authenticate(
+            username: login.wrappedValue.username,
+            password: login.wrappedValue.password
+        )
+    }
+```
+
+Here `login` is a binding to the app's state and `authenticate` is the app's
+verification function. Keep the password property initially empty. Avoid
+logging the event body or copying the password into other state. A separate
+button click does not submit the field.
+
+An inherited `onSubmit` also enables password submission. Fields without a
+handler default to sending a character count and writing bullets to the
+binding. To choose explicitly, apply `.webSecureFieldMode(.submit)` or
+`.webSecureFieldMode(.lengthOnly)` directly to the field. The gallery uses
+`.lengthOnly` for both edits and Enter.
+
+Serve the page and event URL over HTTPS on the same origin without redirects.
+Passwords over 1,024 UTF-8 bytes are rejected. `CGIHost` checks the web
+server's `HTTPS` variable (`on` or `1`). Custom hosts must reject
+`BrowserEvent.passwordSubmit` on insecure requests before dispatch.
+
 ## Date pickers
 
 `DatePicker` uses a native date, time, or combined input based on

@@ -76,9 +76,12 @@ import Testing
 
     try event(action(before: "Inputs</span>"))
     let password = try action(before: "placeholder=\"Sample password\"", tag: "input")
+    #expect(!page.contains("password-submit"))
     try event(password, "input", value: "5")
     #expect(page.contains("5 characters"))
     #expect(!page.contains("•••••"))
+    try event(password, "submit", value: "7")
+    #expect(page.contains("7 characters"))
     #expect(page.contains("type=\"date\""))
 
     try event(action(before: "Appearance</span>"))

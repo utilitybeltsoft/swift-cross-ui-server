@@ -43,6 +43,8 @@ struct GalleryServer {
                 throw Abort(.badRequest)
             }
             let event = try request.content.decode(BrowserEvent.self)
+            // This local HTTP demo accepts character counts only.
+            guard event.event != BrowserEvent.passwordSubmit else { throw Abort(.badRequest) }
             do {
                 switch try await session.send(event, session: id) {
                     case .fragment(let html): return htmlResponse(html)

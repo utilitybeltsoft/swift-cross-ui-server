@@ -60,6 +60,66 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
 }
 
 @MainActor
+@Test func passwordIsAvailableDuringSubmitAndClearedBeforeSaving() throws {
+    struct Login: Codable {
+        var password = ""
+        var accepted = false
+        var submissions = 0
+    }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let secret = "  example-π🔒<&>  "
+    let id = UUID()
+    let session = try BrowserSession(directory: directory, eventPath: "/events", title: "Sign in",
+        initialState: { Login() }
+    ) { login in
+        VStack {
+            SecureField("Password", text: login.password)
+                .onSubmit {
+                    login.wrappedValue.accepted = login.wrappedValue.password == secret
+                    login.wrappedValue.submissions += 1
+                }
+            Text(login.wrappedValue.accepted ? "Accepted" : "Pending")
+        }
+    }
+    let page = try session.document(for: id)
+    #expect(page.contains(#"data-events="password-submit""#))
+    #expect(!page.contains(" value="))
+    let action = try firstAction(in: page)
+    func send(_ event: String, _ value: String) throws -> BrowserResult {
+        try session.send(BrowserEvent(action: action, event: event, value: value, revision: 0,
+            dark: false), session: id)
+    }
+    for event in ["input", "submit"] {
+        guard case .invalid = try send(event, secret) else {
+            Issue.record("A password field accepted an ordinary text event.")
+            return
+        }
+    }
+    guard case .invalid = try send(BrowserEvent.passwordSubmit, String(repeating: "é", count: 513)) else {
+        Issue.record("An oversized password reached the handler.")
+        return
+    }
+    guard case .fragment(let html) = try send(BrowserEvent.passwordSubmit, secret) else {
+        Issue.record("The password was not submitted.")
+        return
+    }
+    #expect(html.contains("Accepted"))
+    #expect(!html.contains("example-"))
+    #expect(!html.contains(" value="))
+    guard case .stale = try send(BrowserEvent.passwordSubmit, secret) else {
+        Issue.record("A stale submission ran twice.")
+        return
+    }
+    let file = directory.appendingPathComponent(id.uuidString).appendingPathExtension("json")
+    struct Saved: Decodable { var state: Login }
+    let saved = try JSONDecoder().decode(Saved.self, from: Data(contentsOf: file)).state
+    #expect(saved.accepted)
+    #expect(saved.submissions == 1)
+    #expect(saved.password.isEmpty)
+}
+
+@MainActor
 @Test func limitsSnapshotsAndReclaimsExpiredCapacityOnPost() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

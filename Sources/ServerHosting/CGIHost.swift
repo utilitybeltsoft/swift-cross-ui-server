@@ -48,7 +48,9 @@ public enum CGIHost {
                     let id = session.cookieSigner.verifiedID(for: value, name: cookieName),
                     let length = request["CONTENT_LENGTH"].flatMap(Int.init), (1...8192).contains(length),
                     let event = try? JSONDecoder().decode(BrowserEvent.self,
-                        from: FileHandle.standardInput.readData(ofLength: length))
+                        from: FileHandle.standardInput.readData(ofLength: length)),
+                    event.event != BrowserEvent.passwordSubmit
+                        || request["HTTPS"]?.lowercased() == "on" || request["HTTPS"] == "1"
                 else {
                     respond("400 Bad Request", body: "Reload the page and try again.")
                     return
