@@ -29,5 +29,9 @@ let package = Package(
             name: "ServerBackendTests",
             dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")]
         ),
+        .testTarget(
+            name: "ServerHostingTests",
+            dependencies: ["ServerHosting", "ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")]
+        ),
     ]
 )

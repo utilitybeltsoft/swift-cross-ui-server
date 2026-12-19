@@ -42,6 +42,8 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     /// Rebuilds a view from a saved value on each request. Bind changes that
     /// should survive the request to the state passed to the content closure.
+    /// Missing, expired, or undecodable snapshots start from `initialState`.
+    /// The next accepted event saves the new state.
     public init(
         directory: URL,
         eventPath: String,
@@ -114,7 +116,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
         guard try isCurrent(file) else { return Snapshot(state: initialState()) }
         do {
             return try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
-        } catch CocoaError.fileReadNoSuchFile {
+        } catch CocoaError.fileReadNoSuchFile, is DecodingError {
             return Snapshot(state: initialState())
         }
     }
