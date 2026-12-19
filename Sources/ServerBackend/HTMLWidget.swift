@@ -14,7 +14,10 @@ final class HTMLWidget {
     var events: [String: (String) -> Bool] = [:]
     var size = SIMD2<Int>.zero
     var position = SIMD2<Int>.zero
-    var usesStackLayout = false
+    var isContainer = false
+    var stackLayout: HTMLStackLayout?
+    var spacerMinimum: Int?
+    var participatesInStack = true
     var click: (() -> Void)?
 
     init(_ tag: String, children: [HTMLWidget] = []) {
@@ -26,22 +29,11 @@ final class HTMLWidget {
         attributes[name] = enabled ? "" : nil
     }
 
-    func html(path: String, eventPath: String) -> String {
+    func html(path: String, eventPath: String, isLayer: Bool = false) -> String {
         var attributes = attributes
         var style = style
-        if usesStackLayout, children.count > 1 {
-            let pairs = Array(zip(children, children.dropFirst()))
-            let isRow = pairs.allSatisfy { first, next in
-                first.position.x < next.position.x && first.position.x + first.size.x <= next.position.x
-            }
-            let gaps = pairs.map { first, next in
-                if isRow { return next.position.x - first.position.x - first.size.x }
-                return next.position.y - first.position.y - first.size.y
-            }
-            let gap = min(24, max(0, gaps.min() ?? 0))
-            attributes["class"] = isRow ? "stack row" : "stack column"
-            style["gap"] = "\(gap)px"
-        }
+        applyStackLayout(attributes: &attributes, style: &style)
+        if isLayer && click == nil { style["grid-area"] = "1 / 1" }
         if !style.isEmpty {
             attributes["style"] = style.sorted { $0.key < $1.key }
                 .map { "\($0.key):\($0.value)" }.joined(separator: ";")
@@ -63,12 +55,15 @@ final class HTMLWidget {
         let leadingNewline = tag == "textarea" ? "\n" : ""
         var content = leadingNewline + escapeHTML(text)
         for (index, child) in children.enumerated() {
-            content += child.html(path: "\(path).\(index)", eventPath: eventPath)
+            if stackLayout != nil && !child.participatesInStack { continue }
+            content += child.html(path: "\(path).\(index)", eventPath: eventPath, isLayer: stackLayout?.isOverlay == true)
         }
         let element = opening + content + "</\(tag)>"
         if click != nil {
+            // The form is the direct grid item for a clickable control.
+            let placement = isLayer ? #" style="grid-area:1 / 1""# : ""
             return """
-                <form method="post" action="\(escapeHTML(eventPath))">
+                <form method="post" action="\(escapeHTML(eventPath))"\(placement)>
                 <input type="hidden" name="action" value="\(path)">\(element)</form>
                 """
         }

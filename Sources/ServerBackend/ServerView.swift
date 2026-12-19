@@ -23,6 +23,7 @@ public final class ServerView<Content: View> {
     public func render() -> String {
         _ = root.computeLayout(proposedSize: ProposedViewSize(960, 720), environment: environment)
         _ = root.commit()
+        StackLayoutReader().transform(node: root)
         return root.widget.html(path: "0", eventPath: eventPath)
     }
 

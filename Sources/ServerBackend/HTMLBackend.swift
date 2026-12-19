@@ -14,8 +14,7 @@ final class HTMLBackend: BackendFeatures.BaseStubs {
 
     func show(widget: Widget) {}
 
-    // The SwiftCrossUI measurements tell us which children form rows and
-    // columns. CSS lays those out again using the actual browser width.
+    // Use committed measurements for spacing, leaving remaining space to CSS.
     func setSize(of widget: Widget, to size: SIMD2<Int>) { widget.size = size }
 
     func setPosition(ofChildAt index: Int, in container: Widget, to position: SIMD2<Int>) {
@@ -24,7 +23,7 @@ final class HTMLBackend: BackendFeatures.BaseStubs {
 
     func createContainer() -> Widget {
         let widget = Widget("div")
-        widget.usesStackLayout = true
+        widget.isContainer = true
         return widget
     }
 
