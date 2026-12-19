@@ -101,6 +101,15 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     public func send(_ event: BrowserEvent, session id: UUID) throws -> BrowserResult {
         let file = stateFile(id)
+        // Like a page load, a scheme change only reads an atomic snapshot.
+        // It must work even when the directory is full or no state has been saved.
+        if event.event == BrowserEvent.colorScheme {
+            guard event.action.isEmpty, event.value.isEmpty else { return .invalid }
+            let snapshot = try read(file) ?? Snapshot(state: initialState())
+            let html = render(snapshot, dark: event.dark)
+            return snapshot.revision == event.revision ? .fragment(html) : .stale(html)
+        }
+
         // Existing sessions only need their own bucket lock.
         let result = try withLock(for: file) { () -> BrowserResult? in
             guard let snapshot = try read(file) else { return nil }
@@ -153,7 +162,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     private func render(_ snapshot: Snapshot, dark: Bool) -> String {
         let view = makeView(RequestState(snapshot.state), dark: dark)
-        return BrowserPage.fragment(view.render(), revision: snapshot.revision, scope: scope(snapshot.state))
+        return BrowserPage.fragment(view.render(), revision: snapshot.revision, scope: scope(snapshot.state), dark: dark)
     }
 
     private func makeView(_ state: RequestState, dark: Bool) -> ServerView<Content> {

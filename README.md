@@ -58,6 +58,19 @@ In debug builds, `BrowserSession` warns on standard error when an event
 updates view-local `@State`. The warning identifies the view and property
 and omits the stored value.
 
+## Color scheme
+
+`BrowserSession` serves a light fallback before it knows the browser's
+preference. On load and when the system theme changes, the runtime compares
+that preference with the rendered fragment. A mismatch triggers a read-only
+render, so adaptive colors and views using `@Environment(\.colorScheme)`
+update without a click. This request does not run a control action, save a
+snapshot, or advance the revision.
+
+Custom hosts can opt in by passing the rendered `dark:` value to
+`BrowserPage.fragment` and handling `BrowserEvent.colorScheme` by rendering
+the current state with `event.dark`.
+
 ## Password submission
 
 Pressing Enter in a `SecureField` with an `onSubmit` handler sends the

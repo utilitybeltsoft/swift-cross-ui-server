@@ -4,6 +4,7 @@ const theme = matchMedia("(prefers-color-scheme: dark)");
 const queue = [];
 let sending = false;
 let updating = false;
+let schemePending = false;
 
 function send(control, event, value = "") {
     const action = control?.dataset.action;
@@ -11,12 +12,15 @@ function send(control, event, value = "") {
 
     // Keep only the latest value for consecutive edits awaiting transmission.
     const last = queue.at(-1);
-    const scope = root.firstElementChild.dataset.browserScope;
-    if (event === "input" && last?.event === event && last.action === action && last.scope === scope) {
+    const { browserScope: scope, browserScheme: scheme } = root.firstElementChild.dataset;
+    // Swift views can put different controls at the same path in each scheme.
+    const dark = scheme ? scheme === "dark" : theme.matches;
+    if (event === "input" && last?.event === event && last.action === action
+        && last.scope === scope && last.dark === dark) {
         last.value = value;
     } else {
         const passwordField = event === "password-submit" ? control : null;
-        queue.push({ action, event, value, scope, passwordField });
+        queue.push({ action, event, value, scope, dark, passwordField });
     }
     void flush();
 }
@@ -24,10 +28,17 @@ function send(control, event, value = "") {
 async function flush() {
     if (sending) return;
     sending = true;
-    while (queue.length) {
-        const message = queue.shift();
+    while (queue.length || schemePending) {
         const fragment = root.firstElementChild;
-        if (message.scope !== fragment.dataset.browserScope) continue;
+        let message = queue.shift();
+        const refresh = !message;
+        if (refresh) {
+            // Recheck after pending actions and coalesce changes during a request.
+            schemePending = false;
+            const scheme = fragment.dataset.browserScheme;
+            if (!scheme || (scheme === "dark") === theme.matches) continue;
+            message = { action: "", event: "color-scheme", value: "", dark: theme.matches };
+        } else if (message.scope !== fragment.dataset.browserScope) continue;
         try {
             const endpoint = new URL(root.dataset.browserRoot, document.baseURI);
             const field = message.passwordField;
@@ -52,7 +63,7 @@ async function flush() {
                     event: message.event,
                     value: message.value,
                     revision: Number(fragment.dataset.revision),
-                    dark: theme.matches
+                    dark: message.dark
                 })
             });
             if (response.status === 400 || response.status === 503) {
@@ -67,12 +78,14 @@ async function flush() {
             const next = template.content.firstElementChild;
             if (!next?.hasAttribute("data-revision")) throw new Error("Invalid SwiftCrossUI fragment");
 
+            const discardedAction = response.status === 409 && (!refresh || queue.length > 0);
             if (response.status === 409) queue.length = 0;
             updating = true;
             syncNode(fragment, next);
             updateBrowserControls();
             updating = false;
-            status.textContent = response.status === 409
+            if (!refresh && message.dark !== theme.matches) schemePending = true;
+            status.textContent = discardedAction
                 ? "The page changed in another tab. Try that action again." : "";
         } catch (error) {
             updating = false;
@@ -227,6 +240,15 @@ function updateMetrics() {
     }
 }
 
+function syncColorScheme() {
+    schemePending = true;
+    void flush();
+}
+
 window.addEventListener("resize", updateMetrics);
-theme.addEventListener("change", updateMetrics);
+theme.addEventListener("change", () => {
+    updateMetrics();
+    syncColorScheme();
+});
 updateBrowserControls();
+syncColorScheme();

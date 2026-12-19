@@ -3,6 +3,12 @@ import ServerBackend
 import SwiftCrossUI
 import Testing
 
+@Test func customFragmentsOnlyRequestSchemeUpdatesWhenSupported() {
+    #expect(!BrowserPage.fragment("Custom", revision: 0).contains("data-browser-scheme"))
+    #expect(BrowserPage.fragment("Dark", revision: 0, dark: true).contains(#"data-browser-scheme="dark""#))
+    #expect(BrowserPage.fragment("Light", revision: 1, dark: false).contains(#"data-browser-scheme="light""#))
+}
+
 @Test func browserPageBundlesAndLinksBaseStylesBeforeAppStyles() throws {
     let css = String(decoding: try BrowserPage.baseStylesheet(), as: UTF8.self)
     #expect(css.contains(".scroll"))

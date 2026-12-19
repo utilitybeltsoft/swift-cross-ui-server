@@ -5,6 +5,8 @@ public struct BrowserEvent: Decodable, Sendable {
     public static let header = "X-SwiftCrossUI-Event"
     /// Hosts must accept this event only over HTTPS. Its value is a password.
     public static let passwordSubmit = "password-submit"
+    /// Render the current revision in the requested scheme without dispatching an action.
+    public static let colorScheme = "color-scheme"
 
     public let action: String
     public let event: String
@@ -42,9 +44,11 @@ public enum BrowserPage {
         return try Data(contentsOf: url)
     }
 
-    public static func fragment(_ html: String, revision: Int, scope: String = "") -> String {
-        """
-        <div data-revision="\(revision)" data-browser-scope="\(escapeHTML(scope))">\(html)</div>
+    /// Supply the rendered scheme if the host handles read-only `BrowserEvent.colorScheme` requests.
+    public static func fragment(_ html: String, revision: Int, scope: String = "", dark: Bool? = nil) -> String {
+        let scheme = dark.map { " data-browser-scheme=\"\($0 ? "dark" : "light")\"" } ?? ""
+        return """
+        <div data-revision="\(revision)" data-browser-scope="\(escapeHTML(scope))"\(scheme)>\(html)</div>
         """
     }
 
