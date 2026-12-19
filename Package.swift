@@ -1,7 +1,9 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-let swiftCrossUIPath = Context.environment["SWIFTCROSSUI_SOURCE"] ?? "../swift-cross-ui-main"
+let swiftCrossUI: Package.Dependency = Context.environment["SWIFTCROSSUI_SOURCE"].map {
+    .package(name: "swift-cross-ui", path: $0)
+} ?? .package(url: "https://github.com/moreSwift/swift-cross-ui.git", exact: "0.11.0")
 
 let package = Package(
     name: "PhoenixApproach",
@@ -11,7 +13,7 @@ let package = Package(
         .library(name: "ServerHosting", targets: ["ServerHosting"]),
     ],
     dependencies: [
-        .package(name: "swift-cross-ui", path: swiftCrossUIPath),
+        swiftCrossUI,
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0"),
     ],
     targets: [

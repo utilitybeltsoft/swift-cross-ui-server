@@ -1,5 +1,5 @@
 {
-  "originHash" : "90ddcbfd153105e9f8cdfed40613d96fbb6fdd8f35e41a8fe835552b6a79dbcf",
+  "originHash" : "397b33a3606f70b6f0cfa5bd884550edc7dba7ab3816d83e079c5123967ced8a",
   "pins" : [
     {
       "identity" : "androidkit",
@@ -164,6 +164,15 @@
       }
     },
     {
+      "identity" : "swift-cross-ui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/moreSwift/swift-cross-ui.git",
+      "state" : {
+        "revision" : "f673fcd5201ae8f94bd0a6bf8c3aaa6882084740",
+        "version" : "0.11.0"
+      }
+    },
+    {
       "identity" : "swift-crypto",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-crypto.git",
@@ -206,15 +215,6 @@
       "state" : {
         "revision" : "c361fe1d8d7731d5e25991b50be8f964731794ab",
         "version" : "0.6.1"
-      }
-    },
-    {
-      "identity" : "swift-issue-reporting",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/pointfreeco/swift-issue-reporting",
-      "state" : {
-        "revision" : "b23bb4493c439d3e05152bc167014235ba3d47fc",
-        "version" : "2.1.2"
       }
     },
     {

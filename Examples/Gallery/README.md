@@ -6,9 +6,9 @@ It uses the reusable libraries from the repository root.
 
 ## Run locally
 
-Use Swift 6.4 and an upstream SwiftCrossUI checkout next to this repository.
-Set `SWIFTCROSSUI_SOURCE` to an absolute path to use another checkout.
-Run the following command from this directory.
+The gallery uses Swift tools 6.2 and has been tested on macOS with Swift
+6.2.4. SwiftPM fetches SwiftCrossUI 0.11.0 automatically. Run the following
+command from this directory.
 
 ```sh
 swift run --build-system native --disable-experimental-prebuilts GalleryServer
@@ -39,13 +39,14 @@ last successful edit.
 
 For general build and hosting choices, see
 [Building and hosting a Swift server executable](../../Docs/SwiftServerDeployment.md).
-The current SwiftCrossUI checkout needs a small
+Use a Swift.org toolchain with its matching Static Linux SDK.
+SwiftCrossUI 0.11.0 needs a small
 [musl import patch](../../Docs/Patches/swiftcrossui-musl.patch) for this build.
-Apply it to a disposable copy of the SwiftCrossUI checkout and point
-`SWIFTCROSSUI_SOURCE` at that copy.
+Apply it to a disposable checkout of the `v0.11.0` tag and point
+`SWIFTCROSSUI_SOURCE` at that directory. Both packages use this override.
 
 ```sh
-SWIFTCROSSUI_SOURCE=/absolute/path/to/patched/swift-cross-ui-main \
+SWIFTCROSSUI_SOURCE=/absolute/path/to/patched/swift-cross-ui \
 swift build --build-system native --scratch-path .build/linux \
     --swift-sdk x86_64-swift-linux-musl --disable-experimental-prebuilts \
     --product GalleryCGI -Xlinker -s

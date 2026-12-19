@@ -18,6 +18,10 @@ This repository contains a reusable SwiftCrossUI HTML backend and a separate
 
 ## Use the backend in another SwiftCrossUI app
 
+Both packages use Swift tools 6.2 and have been tested on macOS with Swift
+6.2.4. SwiftPM fetches SwiftCrossUI 0.11.0. Use that same version in your
+app because the backend uses SwiftCrossUI's `@_spi(Backends)` interfaces.
+
 Add this package as a dependency and import `ServerBackend` in the app's
 target. Use [ServerView](Sources/ServerBackend/ServerView.swift) to render a
 SwiftCrossUI view as HTML and dispatch events to its controls. Use
@@ -182,17 +186,18 @@ and keeps its focus indicator rules in [gallery.css](Examples/Gallery/Sources/Ga
 
 ## Test the backend
 
-Use Swift 6.4 and an upstream SwiftCrossUI checkout at
-`../swift-cross-ui-main`. Set `SWIFTCROSSUI_SOURCE` to an absolute path to
-use another checkout.
+Run the tests from the repository root. To test local SwiftCrossUI changes,
+set `SWIFTCROSSUI_SOURCE` to the absolute path of a checkout. Both packages
+honor this override. Unset it to return to the pinned release.
 
 ```sh
 swift test --build-system native --disable-experimental-prebuilts
 ```
 
-To test event recovery, open [event-recovery.html](Tests/BrowserRuntimeTests/event-recovery.html)
-locally in a browser. It simulates interrupted requests and displays `PASS`
-when the queue, conflict, and reconnect checks succeed.
+Open the [event recovery](Tests/BrowserRuntimeTests/event-recovery.html),
+[field synchronization](Tests/BrowserRuntimeTests/field-sync.html), and
+[modal dialog](Tests/BrowserRuntimeTests/modal-dialogs.html) tests locally
+in a browser. Each page displays `PASS` when its checks succeed.
 
 Vapor is a dependency of the gallery package. The two library products
 can be built independently of the demo.

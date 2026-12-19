@@ -1,7 +1,9 @@
 // swift-tools-version: 6.2
 import PackageDescription
 
-let swiftCrossUIPath = Context.environment["SWIFTCROSSUI_SOURCE"] ?? "../../../swift-cross-ui-main"
+let swiftCrossUI: Package.Dependency = Context.environment["SWIFTCROSSUI_SOURCE"].map {
+    .package(name: "swift-cross-ui", path: $0)
+} ?? .package(url: "https://github.com/moreSwift/swift-cross-ui.git", exact: "0.11.0")
 
 let package = Package(
     name: "PhoenixGallery",
@@ -12,7 +14,7 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "PhoenixApproach", path: "../.."),
-        .package(name: "swift-cross-ui", path: swiftCrossUIPath),
+        swiftCrossUI,
         .package(url: "https://github.com/vapor/vapor.git", from: "4.110.1"),
     ],
     targets: [
