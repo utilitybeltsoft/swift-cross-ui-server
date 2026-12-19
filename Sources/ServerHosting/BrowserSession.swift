@@ -1,13 +1,6 @@
 import Foundation
 import ServerBackend
 import SwiftCrossUI
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Musl)
-import Musl
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 public enum BrowserResult: Sendable {
     case fragment(String)
@@ -24,6 +17,7 @@ public protocol BrowserSessionHandling: Sendable {
     var cookieSigner: SessionCookieSigner { get }
     func document(for id: UUID) throws -> String
     func send(_ event: BrowserEvent, session id: UUID) throws -> BrowserResult
+    func send(_ event: BrowserEvent, session id: UUID) async throws -> BrowserResult
 }
 
 /// Handles browser requests using a saved snapshot of the session's `Codable` state.
@@ -106,15 +100,36 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             eventPath: eventPath, stylesheet: stylesheet, fragment: render(snapshot, dark: false))
     }
 
+    /// For single-request hosts such as CGI. Waits synchronously for file locks.
     public func send(_ event: BrowserEvent, session id: UUID) throws -> BrowserResult {
+        try send(event, session: id, waiting: true)
+    }
+
+    /// Suspends between lock attempts so other requests can use the main actor.
+    public func send(_ event: BrowserEvent, session id: UUID) async throws -> BrowserResult {
+        var delay = 5
+        while true {
+            try Task.checkCancellation()
+            do {
+                return try send(event, session: id, waiting: false)
+            } catch is SessionLock.Busy {
+                // All descriptors have closed and no action has been dispatched.
+                try await Task.sleep(for: .milliseconds(delay))
+                delay = min(delay * 2, 100)
+            }
+        }
+    }
+
+    private func send(_ event: BrowserEvent, session id: UUID, waiting: Bool) throws -> BrowserResult {
         let file = stateFile(id)
+        let lock = SessionLock(directory: directory, session: id)
         // Recovery and scheme changes only read an atomic snapshot, even at capacity.
         if event.event == BrowserEvent.colorScheme || event.event == BrowserEvent.resync {
             guard event.action.isEmpty, event.value.isEmpty else { return .invalid }
             // After a timeout, the previous CGI process may still be saving.
             let recovering = event.event == BrowserEvent.resync
             let saved = if recovering {
-                try withLock(for: file) { try read(file) }
+                try lock.withLock(waiting: waiting) { try read(file) }
             } else {
                 try read(file)
             }
@@ -124,8 +139,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             return snapshot.revision == event.revision || acknowledged ? .fragment(html) : .stale(html)
         }
 
-        // Existing sessions only need their own bucket lock.
-        let result = try withLock(for: file) { () -> BrowserResult? in
+        let result = try lock.withLock(waiting: waiting) { () -> BrowserResult? in
             guard let snapshot = try read(file) else { return nil }
             return try apply(event, to: snapshot, at: file)
         }
@@ -134,12 +148,11 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             return result
         }
 
-        // Serialize admission through the first atomic save. Always release the
-        // bucket before taking this lock, since cleanup locks individual buckets.
-        return try withLock(named: "admission") {
+        // Release the session lock before admission, which may prune other sessions.
+        return try SessionLock(directory: directory).withLock(waiting: waiting) {
             let count = try pruneAndCountSessions()
             let fresh = stateFile(id)
-            return try withLock(for: fresh) {
+            return try lock.withLock(waiting: waiting) {
                 // Another request may have created this session in the meantime.
                 let existing = try read(fresh)
                 guard existing != nil || count < maximumSessions else {
@@ -218,7 +231,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     private func cleanUpOccasionally() {
         guard Int.random(in: 0..<64) == 0 else { return }
-        _ = try? withLock(named: "admission") { try pruneAndCountSessions() }
+        _ = try? SessionLock(directory: directory).withLock(waiting: false) { try pruneAndCountSessions() }
     }
 
     private func pruneAndCountSessions() throws -> Int {
@@ -226,43 +239,27 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey])
         var count = 0
         for file in files where file.pathExtension == "json" {
-            guard UUID(uuidString: file.deletingPathExtension().lastPathComponent) != nil,
+            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
                 try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             else { continue }
             if try isCurrent(file) {
                 count += 1
                 continue
             }
-            try withLock(for: file) {
-                // Recreate the URL so Foundation fetches a fresh modification date.
-                if try isCurrent(URL(fileURLWithPath: file.path)) {
-                    count += 1
-                } else {
-                    try FileManager.default.removeItem(at: file)
+            do {
+                try SessionLock(directory: directory, session: id).withLock(waiting: false) {
+                    // Recreate the URL so Foundation fetches a fresh modification date.
+                    if try isCurrent(URL(fileURLWithPath: file.path)) {
+                        count += 1
+                    } else {
+                        try FileManager.default.removeItem(at: file)
+                    }
                 }
+            } catch is SessionLock.Busy {
+                // An active writer may renew this snapshot. Keep its slot until the next sweep.
+                count += 1
             }
         }
         return count
-    }
-
-    private func withLock<Result>(for file: URL, _ action: () throws -> Result) throws -> Result {
-        // Sessions with the same first hexadecimal digit share one of 16 lock
-        // files. The lock files stay put while snapshots are replaced atomically.
-        try withLock(named: String(file.lastPathComponent.prefix(1)), action)
-    }
-
-    private func withLock<Result>(named name: String, _ action: () throws -> Result) throws -> Result {
-        #if canImport(Darwin) || canImport(Musl) || canImport(Glibc)
-        let lockPath = directory.appendingPathComponent("lock-\(name)").path
-        let descriptor = open(lockPath, O_CREAT | O_RDWR, 0o600)
-        guard descriptor >= 0 else { throw POSIXError(.EIO) }
-        defer { close(descriptor) }
-        while lockf(descriptor, F_LOCK, 0) != 0 {
-            guard errno == EINTR else { throw POSIXError(.EIO) }
-        }
-        return try action()
-        #else
-        throw CocoaError(.featureUnsupported)
-        #endif
     }
 }

@@ -150,6 +150,10 @@ serving the same app must share that directory. `BrowserSession` creates a
 the key across deployments. The filesystem must support hard links and
 POSIX file locks.
 
+In an asynchronous HTTP host, use `try await session.send(event, session: id)`
+so a request can suspend while another process updates the same session.
+The synchronous overload is intended for single-request hosts such as CGI.
+
 `CGIHost` and the gallery's Vapor server issue HMAC-SHA256 signed cookies.
 A page load replaces a missing, unsigned or invalid cookie with a new session.
 An event with such a cookie gets HTTP 400 and the visitor must reload.
