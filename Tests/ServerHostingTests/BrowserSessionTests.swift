@@ -60,6 +60,64 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
 }
 
 @MainActor
+@Test func lostRepliesCanBeRecoveredWithoutRepeatingAnAction() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let id = UUID()
+    let file = directory.appendingPathComponent(id.uuidString).appendingPathExtension("json")
+    var clicks = 0
+    let session = try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+        initialState: { 0 }
+    ) { count in
+        Button("Count: \(count.wrappedValue)") {
+            clicks += 1
+            count.wrappedValue += 1
+        }
+    }
+    let page = try session.document(for: id)
+    #expect(page.contains("data-browser-resync"))
+    let action = try firstAction(in: page)
+    let requestID = UUID()
+    let click = BrowserEvent(action: action, event: "click", value: "", revision: 0, dark: false,
+        requestID: requestID)
+    func resync(_ requestID: UUID?) throws -> BrowserResult {
+        try session.send(BrowserEvent(action: "", event: BrowserEvent.resync, value: "", revision: 0,
+            dark: false, requestID: requestID), session: id)
+    }
+    guard case .fragment(let before) = try resync(requestID) else {
+        Issue.record("Expected the unsaved state.")
+        return
+    }
+    #expect(before.contains("Count: 0"))
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+
+    _ = try session.send(click, session: id)
+    let saved = try Data(contentsOf: file)
+    guard case .fragment(let retried) = try session.send(click, session: id),
+        case .fragment(let recovered) = try resync(requestID),
+        case .stale = try resync(UUID()),
+        case .stale = try resync(nil) else {
+        Issue.record("Only the committed request should be acknowledged.")
+        return
+    }
+    #expect(retried == recovered)
+    #expect(recovered.contains("Count: 1"))
+    #expect(recovered.contains(#"data-revision="1""#))
+    #expect(!recovered.contains(requestID.uuidString))
+    #expect(try Data(contentsOf: file) == saved)
+    #expect(clicks == 1)
+
+    _ = try session.send(BrowserEvent(action: action, event: "click", value: "", revision: 1,
+        dark: false, requestID: UUID()), session: id)
+    guard case .stale(let latest) = try resync(requestID) else {
+        Issue.record("A later change must invalidate the earlier acknowledgement.")
+        return
+    }
+    #expect(latest.contains("Count: 2"))
+    #expect(clicks == 2)
+}
+
+@MainActor
 @Test func passwordIsAvailableDuringSubmitAndClearedBeforeSaving() throws {
     struct Login: Codable {
         var password = ""

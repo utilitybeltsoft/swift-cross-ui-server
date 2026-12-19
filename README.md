@@ -58,6 +58,26 @@ In debug builds, `BrowserSession` warns on standard error when an event
 updates view-local `@State`. The warning identifies the view and property
 and omits the stored value.
 
+## Recovering interrupted events
+
+`BrowserSession` remembers the last saved request ID alongside the session
+revision. After a network failure or temporary server error, the browser
+can retry an `input` or `change` event once with the same ID and revision.
+If the first attempt already saved, the server returns the saved result.
+Keep edit handlers safe to repeat in case the action ran but saving failed.
+
+For clicks, submissions (including passwords), and other actions, the
+browser requests the current state without replaying the action. If recovery
+also fails, the browser pauses the queue and offers **Retry** and **Reload**.
+Reconnecting resumes recovery. Unsaved edits are held in memory and are lost
+on reload. A conflicting revision from another tab replaces the page state
+and clears queued actions.
+
+Custom hosts can enable this behavior with `supportsResync: true` on
+`BrowserPage.fragment`. They must enforce revisions, recognize the last
+committed `requestID`, and handle `BrowserEvent.resync` as a read-only
+request. See [BrowserSession](Sources/ServerHosting/BrowserSession.swift).
+
 ## Color scheme
 
 `BrowserSession` serves a light fallback before it knows the browser's
@@ -169,6 +189,10 @@ use another checkout.
 ```sh
 swift test --build-system native --disable-experimental-prebuilts
 ```
+
+To test event recovery, open [event-recovery.html](Tests/BrowserRuntimeTests/event-recovery.html)
+locally in a browser. It simulates interrupted requests and displays `PASS`
+when the queue, conflict, and reconnect checks succeed.
 
 Vapor is a dependency of the gallery package. The two library products
 can be built independently of the demo.

@@ -25,6 +25,117 @@ function send(control, event, value = "") {
     void flush();
 }
 
+async function postEvent(endpoint, payload) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+        const response = await fetch(endpoint, {
+            ...(payload.event === "password-submit" ? { mode: "same-origin", redirect: "error" } : {}),
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-SwiftCrossUI-Event": "1" },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+        });
+        const stale = response.status === 409;
+        if (!response.ok && !stale) {
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            error.retryAfter = response.headers.has("Retry-After");
+            throw error;
+        }
+        const template = document.createElement("template");
+        template.innerHTML = await response.text();
+        const next = template.content.firstElementChild;
+        if (!next?.dataset.revision || !Number.isSafeInteger(Number(next.dataset.revision))) {
+            throw new Error("Invalid SwiftCrossUI fragment");
+        }
+        return { next, stale };
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+function transient(error) {
+    return !error.status || error.status === 408 || error.status === 429 || error.status >= 500;
+}
+
+function reloadButton() {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Reload";
+    button.onclick = () => location.reload();
+    return button;
+}
+
+// Wait inside the same flush so a later event cannot overtake an unresolved edit.
+function waitForRetry(text) {
+    return new Promise(resolve => {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.textContent = "Retry";
+        const resume = () => {
+            window.removeEventListener("online", resume);
+            root.inert = false;
+            status.textContent = "Reconnecting…";
+            resolve();
+        };
+        retry.onclick = resume;
+        window.addEventListener("online", resume);
+        // A modal would otherwise leave the recovery controls outside its focus scope.
+        root.querySelector("dialog[open]")?.close();
+        root.inert = true;
+        status.replaceChildren(text + " ", retry, " ", reloadButton());
+        retry.focus();
+    });
+}
+
+async function deliver(endpoint, payload, supportsResync) {
+    const edit = payload.event === "input" || payload.event === "change";
+    const refresh = payload.event === "color-scheme";
+    let failure;
+    try {
+        return await postEvent(endpoint, payload);
+    } catch (error) {
+        if (!supportsResync) throw error;
+        failure = error;
+    } finally {
+        if (payload.event === "password-submit") payload.value = "";
+    }
+
+    // Only retry edits and read-only renders. Always use the original revision
+    // and request ID, including when an earlier attempt may have committed.
+    const check = { ...payload, action: "", event: "resync", value: "" };
+    let retry = (edit || refresh) && transient(failure) && !failure.retryAfter;
+    if (retry) await new Promise(resolve => setTimeout(resolve, 350));
+    for (;;) {
+        if (retry) {
+            try {
+                return await postEvent(endpoint, payload);
+            } catch (error) {
+                failure = error;
+            }
+        }
+        // A click or submission may already have run. Ask for the result
+        // without resending its value or invoking its handler again.
+        try {
+            const current = await postEvent(endpoint, check);
+            if (refresh || current.stale || Number(current.next.dataset.revision) !== payload.revision) {
+                return current;
+            }
+            if (!edit || !transient(failure)) {
+                const notice = failure.status === 503 ? "The server is busy. Try again later."
+                    : failure.status === 400 ? "The server rejected the change. Check your input and try again."
+                    : "Could not confirm the action. Check the refreshed page before trying again.";
+                return { ...current, notice };
+            }
+        } catch (error) {
+            if (!transient(error)) throw error;
+        }
+        retry = edit && transient(failure);
+        await waitForRetry(retry ? "Your edit hasn't been confirmed." : "Couldn't refresh the page.");
+    }
+}
+
 async function flush() {
     if (sending) return;
     sending = true;
@@ -54,50 +165,39 @@ async function flush() {
                 }
                 field.value = "";
             }
-            const response = await fetch(endpoint, {
-                ...(field ? { mode: "same-origin", redirect: "error" } : {}),
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-SwiftCrossUI-Event": "1" },
-                body: JSON.stringify({
-                    action: message.action,
-                    event: message.event,
-                    value: message.value,
-                    revision: Number(fragment.dataset.revision),
-                    dark: message.dark
-                })
-            });
-            if (response.status === 400 || response.status === 503) {
-                queue.length = 0;
-                status.textContent = response.status === 400
-                    ? "Reload the page and try again." : "The server is busy. Try again later.";
-                break;
-            }
-            if (!response.ok && response.status !== 409) throw new Error(`HTTP ${response.status}`);
-            const template = document.createElement("template");
-            template.innerHTML = await response.text();
-            const next = template.content.firstElementChild;
-            if (!next?.hasAttribute("data-revision")) throw new Error("Invalid SwiftCrossUI fragment");
-
-            const discardedAction = response.status === 409 && (!refresh || queue.length > 0);
-            if (response.status === 409) queue.length = 0;
+            const supportsResync = fragment.hasAttribute("data-browser-resync");
+            const payload = {
+                action: message.action,
+                event: message.event,
+                value: message.value,
+                revision: Number(fragment.dataset.revision),
+                dark: message.dark
+            };
+            if (supportsResync && !refresh) payload.requestID = crypto.randomUUID?.();
+            if (field) message.value = "";
+            const { next, stale, notice } = await deliver(endpoint, payload, supportsResync);
+            const conflict = stale && (!refresh || queue.length > 0);
+            if (stale || notice) queue.length = 0;
             updating = true;
-            syncNode(fragment, next);
+            syncNode(fragment, next, stale || !!notice);
             updateBrowserControls();
             updating = false;
             if (!refresh && message.dark !== theme.matches) schemePending = true;
-            status.textContent = discardedAction
-                ? "The page changed in another tab. Try that action again." : "";
-        } catch (error) {
+            status.textContent = conflict ? "The page changed in another tab. Review your changes." : notice ?? "";
+        } catch {
             updating = false;
-            console.error(error);
-            status.textContent = "Could not update the page. Try again.";
+            queue.length = 0;
+            root.querySelector("dialog[open]")?.close();
+            status.replaceChildren("Could not refresh the page. ", reloadButton());
+            break;
         }
     }
     sending = false;
 }
 
-function syncNode(node, next) {
-    if (!node.isEqualNode(next)) {
+function syncNode(node, next, restoreFields = false) {
+    // isEqualNode compares markup, not unsaved live values and checkboxes.
+    if ((restoreFields && node.nodeType === Node.ELEMENT_NODE) || !node.isEqualNode(next)) {
         // Never carry a password into a replacement field, especially a text input.
         const changedPassword = (node.type === "password" || next.type === "password")
             && (node.type !== next.type || node.dataset.action !== next.dataset.action
@@ -126,7 +226,7 @@ function syncNode(node, next) {
         }
         const existing = [...node.childNodes];
         [...next.childNodes].forEach((child, index) => {
-            if (existing[index]) syncNode(existing[index], child);
+            if (existing[index]) syncNode(existing[index], child, restoreFields);
             else node.append(child.cloneNode(true));
         });
         existing.slice(next.childNodes.length).forEach(child => child.remove());

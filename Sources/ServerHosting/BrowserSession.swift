@@ -58,6 +58,13 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     private struct Snapshot: Codable {
         var revision = 0
         var state: State
+        var lastRequestID: UUID?
+
+        // Only the immediately preceding save can acknowledge a lost reply.
+        func acknowledges(_ event: BrowserEvent) -> Bool {
+            revision > 0 && event.revision == revision - 1
+                && lastRequestID != nil && event.requestID == lastRequestID
+        }
     }
 
     /// Rebuilds a view from a saved value on each request. Bind changes that
@@ -101,13 +108,20 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     public func send(_ event: BrowserEvent, session id: UUID) throws -> BrowserResult {
         let file = stateFile(id)
-        // Like a page load, a scheme change only reads an atomic snapshot.
-        // It must work even when the directory is full or no state has been saved.
-        if event.event == BrowserEvent.colorScheme {
+        // Recovery and scheme changes only read an atomic snapshot, even at capacity.
+        if event.event == BrowserEvent.colorScheme || event.event == BrowserEvent.resync {
             guard event.action.isEmpty, event.value.isEmpty else { return .invalid }
-            let snapshot = try read(file) ?? Snapshot(state: initialState())
+            // After a timeout, the previous CGI process may still be saving.
+            let recovering = event.event == BrowserEvent.resync
+            let saved = if recovering {
+                try withLock(for: file) { try read(file) }
+            } else {
+                try read(file)
+            }
+            let snapshot = saved ?? Snapshot(state: initialState())
             let html = render(snapshot, dark: event.dark)
-            return snapshot.revision == event.revision ? .fragment(html) : .stale(html)
+            let acknowledged = recovering && snapshot.acknowledges(event)
+            return snapshot.revision == event.revision || acknowledged ? .fragment(html) : .stale(html)
         }
 
         // Existing sessions only need their own bucket lock.
@@ -138,13 +152,14 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     private func apply(_ event: BrowserEvent, to snapshot: Snapshot, at file: URL) throws -> BrowserResult {
         guard snapshot.revision == event.revision else {
-            return .stale(render(snapshot, dark: event.dark))
+            let html = render(snapshot, dark: event.dark)
+            return snapshot.acknowledges(event) ? .fragment(html) : .stale(html)
         }
         let state = RequestState(snapshot.state)
         let view = makeView(state, dark: event.dark)
         _ = view.render()
         guard dispatch(event, to: view) else { return .invalid }
-        let next = Snapshot(revision: snapshot.revision + 1, state: state.value)
+        let next = Snapshot(revision: snapshot.revision + 1, state: state.value, lastRequestID: event.requestID)
         try JSONEncoder().encode(next).write(to: file, options: .atomic)
         return .fragment(render(next, dark: event.dark))
     }
@@ -162,7 +177,8 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     private func render(_ snapshot: Snapshot, dark: Bool) -> String {
         let view = makeView(RequestState(snapshot.state), dark: dark)
-        return BrowserPage.fragment(view.render(), revision: snapshot.revision, scope: scope(snapshot.state), dark: dark)
+        return BrowserPage.fragment(view.render(), revision: snapshot.revision, scope: scope(snapshot.state),
+            dark: dark, supportsResync: true)
     }
 
     private func makeView(_ state: RequestState, dark: Bool) -> ServerView<Content> {

@@ -7,19 +7,24 @@ public struct BrowserEvent: Decodable, Sendable {
     public static let passwordSubmit = "password-submit"
     /// Render the current revision in the requested scheme without dispatching an action.
     public static let colorScheme = "color-scheme"
+    /// Read the current state after an interrupted request without replaying the action.
+    public static let resync = "resync"
 
     public let action: String
     public let event: String
     public let value: String
     public let revision: Int
     public let dark: Bool
+    /// Identifies a single mutation across delivery attempts and recovery reads.
+    public let requestID: UUID?
 
-    public init(action: String, event: String, value: String, revision: Int, dark: Bool) {
+    public init(action: String, event: String, value: String, revision: Int, dark: Bool, requestID: UUID? = nil) {
         self.action = action
         self.event = event
         self.value = value
         self.revision = revision
         self.dark = dark
+        self.requestID = requestID
     }
 }
 
@@ -45,10 +50,14 @@ public enum BrowserPage {
     }
 
     /// Supply the rendered scheme if the host handles read-only `BrowserEvent.colorScheme` requests.
-    public static func fragment(_ html: String, revision: Int, scope: String = "", dark: Bool? = nil) -> String {
+    /// Enable recovery only for hosts that check revisions and support `BrowserEvent.resync`.
+    public static func fragment(_ html: String, revision: Int, scope: String = "", dark: Bool? = nil,
+        supportsResync: Bool = false
+    ) -> String {
         let scheme = dark.map { " data-browser-scheme=\"\($0 ? "dark" : "light")\"" } ?? ""
+        let recovery = supportsResync ? " data-browser-resync" : ""
         return """
-        <div data-revision="\(revision)" data-browser-scope="\(escapeHTML(scope))"\(scheme)>\(html)</div>
+        <div data-revision="\(revision)" data-browser-scope="\(escapeHTML(scope))"\(scheme)\(recovery)>\(html)</div>
         """
     }
 

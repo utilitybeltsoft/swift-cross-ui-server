@@ -1,0 +1,134 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser event recovery</title>
+<!-- Open this file directly, or use Chromium --headless --virtual-time-budget=20000 --dump-dom file:///…/event-recovery.html. -->
+<div id="page" data-browser-root="./events"></div>
+<p data-browser-status role="status"></p>
+<output id="result">Running</output>
+<script>
+(() => {
+    const page = document.querySelector("#page");
+    const result = document.querySelector("#result");
+    const scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    const requests = [];
+    let revision = 0;
+    let saved = "";
+    let clicks = 0;
+    let committedID;
+    let offline = false;
+
+    function fragment() {
+        return `<div data-revision="${revision}" data-browser-scope="editor" data-browser-scheme="${scheme}" data-browser-resync="">
+            <input type="text" data-action="0.0" data-events="input" value="${saved}">
+            <form><button type="submit" data-action="0.1" data-events="click">Clicks: ${clicks}</button></form>
+        </div>`;
+    }
+    page.innerHTML = fragment();
+
+    // Simulate a gateway failure before an edit reaches the app, then a
+    // connection loss after a click commits, then a competing tab's update.
+    window.fetch = async (_, options) => {
+        const message = JSON.parse(options.body);
+        requests.push(message);
+        if (offline) throw new TypeError("Offline");
+        if (revision >= 4 && message.event === "input") {
+            if (message.value === "invalid") return new Response(null, { status: 400 });
+            saved = message.value;
+            revision++;
+            return new Response(fragment());
+        }
+        if (message.event === "input" && revision < 2) {
+            if (requests.length === 1) return new Response(null, { status: 502 });
+            saved = message.value;
+            revision++;
+            return new Response(fragment());
+        }
+        if (message.event === "click" && revision === 2) {
+            committedID = message.requestID;
+            clicks++;
+            revision++;
+            throw new TypeError("Lost response");
+        }
+        if (message.event === "resync" && committedID && message.requestID === committedID) {
+            return new Response(fragment());
+        }
+        if (message.event === "click" && revision === 3) {
+            saved = "other tab";
+            revision++;
+        }
+        return new Response(fragment(), { status: message.revision === revision ? 200 : 409 });
+    };
+
+    function check(condition, reason) {
+        if (!condition) throw new Error(reason);
+    }
+    async function waitFor(condition, reason) {
+        for (let i = 0; i < 100; i++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+            if (condition()) return;
+        }
+        throw new Error(`Timed out waiting for ${reason}`);
+    }
+    function waitForRevision(expected) {
+        return waitFor(() => Number(page.firstElementChild.dataset.revision) === expected, "revision " + expected);
+    }
+
+    window.addEventListener("load", async () => {
+        try {
+            const field = page.querySelector("input");
+            for (const value of ["draft", "latest"]) {
+                field.value = value;
+                field.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+            await waitForRevision(2);
+            const edits = requests.filter(m => m.event === "input");
+            check(edits.length === 3 && edits[0].requestID && edits.slice(0, 2).every(m => m.revision === 0
+                && m.action === "0.0" && m.value === "draft" && m.requestID === edits[0].requestID),
+                "Retry must preserve the original edit, revision and request ID");
+            check(edits[2].revision === 1 && edits[2].requestID !== edits[0].requestID
+                && saved === "latest" && page.querySelector("input").value === saved, "Lost queued edit");
+
+            requests.length = 0;
+            page.querySelector("button").click();
+            await waitForRevision(3);
+            check(requests.filter(m => m.event === "click").length === 1, "Replayed an ambiguous click");
+            check(committedID && requests.some(m => m.event === "resync" && m.action === "" && m.value === ""
+                && m.requestID === committedID),
+                "Missing read-only resync");
+            check(page.querySelector("button").textContent === "Clicks: 1", "Missed committed result");
+
+            requests.length = 0;
+            page.querySelector("button").click();
+            page.querySelector("button").click();
+            await waitForRevision(4);
+            check(requests.length === 1 && requests[0].revision === 3, "Advanced the queue after a conflict");
+            check(page.querySelector("input").value === "other tab", "Ignored conflict fragment");
+
+            for (const resume of ["online", "manual"]) {
+                requests.length = 0;
+                offline = true;
+                field.value = resume;
+                field.dispatchEvent(new Event("input", { bubbles: true }));
+                await waitFor(() => document.querySelector("[data-browser-status] button"), "retry prompt");
+                check(field.value === resume && requests.length === 3, "Lost draft or unbounded retries");
+                const next = revision + 1;
+                offline = false;
+                if (resume === "online") window.dispatchEvent(new Event("online"));
+                else document.querySelector("[data-browser-status] button").click();
+                await waitForRevision(next);
+                check(saved === resume && field.value === resume && !page.inert, "Failed to recover offline edit");
+            }
+
+            requests.length = 0;
+            field.value = "invalid";
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            await waitFor(() => field.value === saved, "rejected edit to reset");
+            check(requests.length === 2 && requests[1].event === "resync", "Retried a permanent rejection");
+            result.textContent = "PASS";
+        } catch (error) {
+            result.textContent = "FAIL — " + error.message;
+        }
+    });
+})();
+</script>
+<script src="../../Sources/ServerBackend/browser-runtime.js"></script>
