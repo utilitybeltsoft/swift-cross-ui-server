@@ -219,16 +219,64 @@ extension HTMLBackend: BackendFeatures.ColorPickers, BackendFeatures.DatePickers
         range: ClosedRange<Date>, components: DatePickerComponents, onChange: @escaping (Date) -> Void
     ) {
         updateControl(widget, environment: environment)
+        let hasTime = components.contains(.hourAndMinute)
+        let hasDate = components.contains(.date) || !hasTime
+        #if os(iOS) || os(visionOS)
+        let hasSeconds = false
+        #else
+        let hasSeconds = components.contains(.hourMinuteAndSecond)
+        #endif
+        let timeFormat = hasSeconds ? "HH:mm:ss" : "HH:mm"
+        let (type, format) = if !hasTime {
+            ("date", "yyyy-MM-dd")
+        } else if hasDate {
+            ("datetime-local", "yyyy-MM-dd'T'" + timeFormat)
+        } else {
+            ("time", timeFormat)
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = environment.timeZone
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "yyyy-MM-dd"
-        widget.attributes["value"] = formatter.string(from: date)
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = format
+        // A daylight-saving gap can skip the hidden time on a valid day.
+        // The round trip below still requires every visible field to match.
+        formatter.isLenient = !hasTime
+
+        // Fill unedited components from the selection. Keep fractional seconds
+        // outside DateFormatter so it cannot round across a second or day.
+        func wholeSecond(_ instant: Date) -> Date {
+            Date(timeIntervalSinceReferenceDate: instant.timeIntervalSinceReferenceDate.rounded(.down))
+        }
+        let base = wholeSecond(date)
+        formatter.defaultDate = base
+        let fraction = date.timeIntervalSince(base)
+
+        func fieldValue(_ endpoint: Date) -> String? {
+            // A time input cannot represent a restriction on a different day.
+            guard hasDate || calendar.isDate(endpoint, inSameDayAs: date) else { return nil }
+            return formatter.string(from: wholeSecond(endpoint))
+        }
+
+        widget.attributes["type"] = type
+        widget.attributes["value"] = formatter.string(from: base)
+        widget.attributes["min"] = range.lowerBound == .distantPast ? nil : fieldValue(range.lowerBound)
+        widget.attributes["max"] = range.upperBound == .distantFuture ? nil : fieldValue(range.upperBound)
+        widget.attributes["step"] = hasSeconds ? "1" : nil
+        widget.setFlag("required", true)
         widget.events["change"] = environment.isEnabled ? { value in
-            guard let date = formatter.date(from: value), formatter.string(from: date) == value,
-                range.contains(date)
-            else { return false }
-            onChange(date)
+            // Browsers can omit zero seconds even with step="1".
+            let text = hasSeconds && value.filter({ $0 == ":" }).count == 1 ? value + ":00" : value
+            guard let parsed = formatter.date(from: text), formatter.string(from: parsed) == text else {
+                return false
+            }
+            let proposed = parsed.addingTimeInterval(fraction)
+            let result = min(max(proposed, range.lowerBound), range.upperBound)
+            // At a partial day or minute, only hidden fields may be adjusted.
+            guard fieldValue(result) == text else { return false }
+            onChange(result)
             return true
         } : nil
     }

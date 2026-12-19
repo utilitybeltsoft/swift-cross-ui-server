@@ -58,6 +58,20 @@ In debug builds, `BrowserSession` warns on standard error when an event
 updates view-local `@State`. The warning identifies the view and property
 and omits the stored value.
 
+## Date pickers
+
+`DatePicker` uses a native date, time, or combined input based on
+`displayedComponents`. The browser checks the visible range before sending
+an edit, and Swift enforces the full range. A date-only edit keeps the time
+of day. If a daylight-saving change skips the hidden time, it moves forward
+by the length of the gap. If the hidden time would cross a range boundary
+on the chosen day, the picker uses that boundary.
+
+`ServerView` sets the SwiftCrossUI time zone to UTC by default. Set
+`.environment(\.timeZone, zone)` on a picker or its parent to display and
+interpret clock times in another zone. The browser sends the displayed
+fields without a time zone offset.
+
 ## Session cookies and storage
 
 Give each app a private session directory outside the web root. All processes

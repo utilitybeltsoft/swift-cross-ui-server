@@ -112,11 +112,11 @@ root.addEventListener("input", ({ target }) => {
     const value = target.type === "password"
         ? String(segments ? [...segments.segment(target.value)].length : Array.from(target.value).length)
         : target.value;
-    if (target.matches("textarea, input:not([type=checkbox]):not([type=date])")) send(target, "input", value);
+    if (target.matches("textarea, input[data-events~=input]")) send(target, "input", value);
 });
 
 root.addEventListener("change", ({ target }) => {
-    if (target.matches('select, input[type="date"], input[type="checkbox"]')) {
+    if (target.matches("select, input[data-events~=change]") && target.reportValidity()) {
         send(target, "change", target.type === "checkbox" ? String(target.checked) : target.value);
     }
     if (target.type === "color") send(target, "input", target.value);

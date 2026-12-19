@@ -1,3 +1,4 @@
+import Foundation
 @_spi(Backends) import SwiftCrossUI
 
 /// Hosts a SwiftCrossUI view graph and delivers browser events to its widgets.
@@ -12,6 +13,8 @@ public final class ServerView<Content: View> {
         let backend = HTMLBackend()
         let environment = EnvironmentValues(backend: backend)
             .with(\.window, HTMLBackend.Window())
+            // Keep web dates independent of the server's local time zone.
+            .with(\.timeZone, .gmt)
             .with(\.colorScheme, dark ? .dark : .light)
         let root = ViewGraphNode(for: content, backend: backend, environment: environment)
         self.root = root
