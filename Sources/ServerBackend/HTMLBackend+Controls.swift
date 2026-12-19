@@ -159,7 +159,10 @@ extension HTMLBackend {
         onChange: @escaping (Int?) -> Void
     ) {
         updateControl(widget, environment: environment)
-        widget.children = options.enumerated().map { index, option in
+        let placeholder = Widget("option")
+        placeholder.attributes = ["value": "", "disabled": "", "hidden": ""]
+        placeholder.text = "No selection"
+        widget.children = [placeholder] + options.enumerated().map { index, option in
             let child = Widget("option")
             child.attributes["value"] = String(index)
             child.text = option
@@ -173,8 +176,9 @@ extension HTMLBackend {
     }
 
     func setSelectedOption(ofPicker widget: Widget, to selectedOption: Int?) {
-        for (index, option) in widget.children.enumerated() {
-            option.setFlag("selected", index == selectedOption)
+        let selectedValue = selectedOption.map(String.init) ?? ""
+        for option in widget.children {
+            option.setFlag("selected", option.attributes["value"] == selectedValue)
         }
     }
 
