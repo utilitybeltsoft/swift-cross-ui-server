@@ -7,11 +7,17 @@ import Vapor
 @main
 struct GalleryServer {
     static func main() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("swiftcrossui-gallery-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+
         let app = try await Application.make()
         do {
             app.http.server.configuration.hostname = "127.0.0.1"
             app.http.server.configuration.port = 8781
-            try configure(app)
+            try configure(app, directory: directory)
             try await app.execute()
         } catch {
             try await app.asyncShutdown()
@@ -20,9 +26,7 @@ struct GalleryServer {
         try await app.asyncShutdown()
     }
 
-    @MainActor private static func configure(_ app: Application) throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("swiftcrossui-gallery-\(UUID().uuidString)", isDirectory: true)
+    @MainActor private static func configure(_ app: Application, directory: URL) throws {
         let session = try GallerySession.open(directory: directory, eventPath: "./events")
         let signer = session.cookieSigner
         let cookieName = GallerySession.cookieName

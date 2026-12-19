@@ -33,7 +33,9 @@ binds its Corner radius slider to a Swift setting. The browser sends
 the slider value, the backend invokes the Swift callback, and the browser
 applies the resulting HTML. The gallery's sample password field sends
 only a character count. Session snapshots expire 24 hours after the
-last successful edit.
+last successful edit. The local Vapor server also removes its temporary
+session directory on graceful shutdown. The CGI host keeps its session
+directory across requests and deployments.
 
 ## Deploy this gallery on the shared Linux host
 
