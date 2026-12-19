@@ -60,6 +60,50 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
 }
 
 @MainActor
+@Test func limitsSnapshotsAndReclaimsExpiredCapacityOnPost() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var actions = 0
+    let session = try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+        maximumSessions: 1, initialState: { 0 }
+    ) { count in
+        Button("Count: \(count.wrappedValue)") {
+            actions += 1
+            count.wrappedValue += 1
+        }
+    }
+    let first = UUID()
+    let second = UUID()
+    let action = try firstAction(in: session.document(for: first))
+    func click(_ id: UUID, revision: Int = 0) throws -> BrowserResult {
+        try session.send(BrowserEvent(action: action, event: "click", value: "", revision: revision,
+            dark: false), session: id)
+    }
+    func file(_ id: UUID) -> URL {
+        directory.appendingPathComponent(id.uuidString).appendingPathExtension("json")
+    }
+
+    _ = try click(first)
+    #expect(throws: BrowserSessionError.capacityReached) { try click(second) }
+    #expect(!FileManager.default.fileExists(atPath: file(second).path))
+    #expect(actions == 1)
+    _ = try click(first, revision: 1)
+    #expect(try session.document(for: first).contains("Count: 2"))
+
+    let unrelated = directory.appendingPathComponent("settings.json")
+    try Data("{}".utf8).write(to: unrelated)
+    for url in [file(first), unrelated] {
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90_000)],
+            ofItemAtPath: url.path)
+    }
+    _ = try click(second)
+    #expect(actions == 3)
+    #expect(!FileManager.default.fileExists(atPath: file(first).path))
+    #expect(FileManager.default.fileExists(atPath: unrelated.path))
+    #expect(try session.document(for: second).contains("Count: 1"))
+}
+
+@MainActor
 @Test func propagatesSnapshotReadErrors() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

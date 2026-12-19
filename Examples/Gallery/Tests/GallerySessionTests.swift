@@ -7,9 +7,10 @@ import Testing
 @Test func galleryRendersAndPersistsEventsAcrossRequests() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let id = UUID()
+    let initial = try GallerySession.open(directory: directory, eventPath: "./events")
+    let (id, cookie) = initial.cookieSigner.session(for: nil, name: GallerySession.cookieName)
     let otherID = UUID()
-    var page = try GallerySession.open(directory: directory, eventPath: "./events").document(for: id)
+    var page = try initial.document(for: id)
     var revision = 0
     #expect(page.contains("src=\"./browser-runtime.js\""))
     #expect(page.contains(#"href="./base.css""#))
@@ -30,9 +31,10 @@ import Testing
 
     func event(_ action: String, _ event: String = "click", value: String = "") throws {
         let request = try GallerySession.open(directory: directory, eventPath: "./events")
+        let verified = try #require(request.cookieSigner.verifiedID(for: cookie, name: GallerySession.cookieName))
         let response = try request.send(
             BrowserEvent(action: action, event: event, value: value, revision: revision, dark: false),
-            session: id
+            session: verified
         )
         guard case .fragment(let html) = response else {
             Issue.record("The gallery event did not return a fragment.")

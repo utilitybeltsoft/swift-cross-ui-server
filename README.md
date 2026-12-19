@@ -58,6 +58,35 @@ In debug builds, `BrowserSession` warns on standard error when an event
 updates view-local `@State`. The warning identifies the view and property
 and omits the stored value.
 
+## Session cookies and storage
+
+Give each app a private session directory outside the web root. All processes
+serving the same app must share that directory. `BrowserSession` creates a
+32-byte signing key in `session-cookie.key` with permissions `0600`. Preserve
+the key across deployments. The filesystem must support hard links and
+POSIX file locks.
+
+`CGIHost` and the gallery's Vapor server issue HMAC-SHA256 signed cookies.
+A page load replaces a missing, unsigned or invalid cookie with a new session.
+An event with such a cookie gets HTTP 400 and the visitor must reload.
+When upgrading from unsigned cookies, old snapshots still count toward the
+limit until they expire 24 hours after the last successful edit.
+
+By default, a directory holds up to 1,000 snapshots. Set `maximumSessions:`
+on `BrowserSession` to change the limit. Before saving a new session, the
+server removes expired snapshots. If the directory is still full, the server
+returns HTTP 503 without running the action. Existing sessions can still
+save changes. The limit bounds file count. Clients can still request many
+valid cookies, so consider request rate limits on a public host.
+
+Custom `BrowserSessionHandling` implementations must provide a `cookieSigner`.
+Use `try SessionCookieSigner(key: secret)` with 32 random bytes kept private
+and shared across processes. In a custom HTTP host, call
+`session.cookieSigner.session(for: cookieValue, name: cookieName)` on page
+loads and return its cookie to the browser. On POST, require a UUID from
+`session.cookieSigner.verifiedID(for: cookieValue, name: cookieName)` before
+calling `send`. See the [Vapor example](Examples/Gallery/Sources/GalleryServer/GalleryServer.swift).
+
 ## Migrating from the gallery helpers
 
 | Previous API | Reusable API |

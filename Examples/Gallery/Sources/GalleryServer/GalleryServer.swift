@@ -24,25 +24,33 @@ struct GalleryServer {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("swiftcrossui-gallery-\(UUID().uuidString)", isDirectory: true)
         let session = try GallerySession.open(directory: directory, eventPath: "./events")
+        let signer = session.cookieSigner
+        let cookieName = GallerySession.cookieName
 
         app.get { request async throws -> Response in
-            let id = await sessionID(request) ?? UUID()
+            let (id, signed) = signer.session(for: request.cookies[cookieName]?.string, name: cookieName)
             let html = try await session.document(for: id)
             let response = htmlResponse(html)
             response.headers.add(name: .setCookie, value:
-                "\(GallerySession.cookieName)=\(id.uuidString); Path=/; HttpOnly; SameSite=Lax")
+                "\(cookieName)=\(signed); Path=/; HttpOnly; SameSite=Lax")
             return response
         }
 
         app.on(.POST, "events", body: .collect(maxSize: "8kb")) { request async throws -> Response in
-            guard request.headers.first(name: BrowserEvent.header) == "1", let id = await sessionID(request) else {
+            guard request.headers.first(name: BrowserEvent.header) == "1",
+                let id = signer.verifiedID(for: request.cookies[cookieName]?.string, name: cookieName)
+            else {
                 throw Abort(.badRequest)
             }
             let event = try request.content.decode(BrowserEvent.self)
-            switch try await session.send(event, session: id) {
-                case .fragment(let html): return htmlResponse(html)
-                case .stale(let html): return htmlResponse(html, status: .conflict)
-                case .invalid: throw Abort(.badRequest)
+            do {
+                switch try await session.send(event, session: id) {
+                    case .fragment(let html): return htmlResponse(html)
+                    case .stale(let html): return htmlResponse(html, status: .conflict)
+                    case .invalid: throw Abort(.badRequest)
+                }
+            } catch BrowserSessionError.capacityReached {
+                return htmlResponse("Session storage is full. Try again later.", status: .serviceUnavailable)
             }
         }
 
@@ -56,10 +64,6 @@ struct GalleryServer {
                 Response(headers: ["Content-Type": type], body: .init(data: asset))
             }
         }
-    }
-
-    @MainActor private static func sessionID(_ request: Request) -> UUID? {
-        request.cookies[GallerySession.cookieName].flatMap { UUID(uuidString: $0.string) }
     }
 
     private static func htmlResponse(_ html: String, status: HTTPStatus = .ok) -> Response {

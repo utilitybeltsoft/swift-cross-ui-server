@@ -15,6 +15,8 @@ public enum CGIHost {
             let session = try makeSession(request)
             try serve(request, session: session, cookieName: cookieName,
                 cookiePath: cookiePath, secureCookie: secureCookie)
+        } catch BrowserSessionError.capacityReached {
+            respond("503 Service Unavailable", body: "Session storage is full. Try again later.")
         } catch {
             FileHandle.standardError.write(Data("SwiftCrossUI CGI error: \(error)\n".utf8))
             respond("500 Internal Server Error", body: "The application could not start.")
@@ -29,20 +31,21 @@ public enum CGIHost {
         secureCookie: Bool
     ) throws {
         let cookiePrefix = cookieName + "="
-        let cookieID = request["HTTP_COOKIE"]?.split(separator: ";")
+        let value = request["HTTP_COOKIE"]?.split(separator: ";")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { $0.hasPrefix(cookiePrefix) }
-            .flatMap { UUID(uuidString: String($0.dropFirst(cookiePrefix.count))) }
+            .map { String($0.dropFirst(cookiePrefix.count)) }
 
         switch request["REQUEST_METHOD"] {
             case "GET", "HEAD":
-                let id = cookieID ?? UUID()
-                let cookie = cookiePrefix + id.uuidString + "; Path=" + cookiePath
+                let (id, signed) = session.cookieSigner.session(for: value, name: cookieName)
+                let cookie = cookiePrefix + signed + "; Path=" + cookiePath
                     + (secureCookie ? "; Secure" : "") + "; HttpOnly; SameSite=Lax"
                 let html = request["REQUEST_METHOD"] == "HEAD" ? "" : try session.document(for: id)
                 respond("200 OK", cookie: cookie, body: html)
             case "POST":
-                guard request["HTTP_X_SWIFTCROSSUI_EVENT"] == "1", let id = cookieID,
+                guard request["HTTP_X_SWIFTCROSSUI_EVENT"] == "1",
+                    let id = session.cookieSigner.verifiedID(for: value, name: cookieName),
                     let length = request["CONTENT_LENGTH"].flatMap(Int.init), (1...8192).contains(length),
                     let event = try? JSONDecoder().decode(BrowserEvent.self,
                         from: FileHandle.standardInput.readData(ofLength: length))

@@ -12,6 +12,7 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "swift-cross-ui", path: swiftCrossUIPath),
+        .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0"),
     ],
     targets: [
         .target(
@@ -23,7 +24,11 @@ let package = Package(
         ),
         .target(
             name: "ServerHosting",
-            dependencies: ["ServerBackend", .product(name: "SwiftCrossUI", package: "swift-cross-ui")]
+            dependencies: [
+                "ServerBackend",
+                .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
+                .product(name: "Crypto", package: "swift-crypto"),
+            ]
         ),
         .testTarget(
             name: "ServerBackendTests",

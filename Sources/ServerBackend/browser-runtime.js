@@ -39,6 +39,12 @@ async function flush() {
                     dark: theme.matches
                 })
             });
+            if (response.status === 400 || response.status === 503) {
+                queue.length = 0;
+                status.textContent = response.status === 400
+                    ? "Reload the page and try again." : "The server is busy. Try again later.";
+                break;
+            }
             if (!response.ok && response.status !== 409) throw new Error(`HTTP ${response.status}`);
             const template = document.createElement("template");
             template.innerHTML = await response.text();
