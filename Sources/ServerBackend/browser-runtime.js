@@ -81,8 +81,7 @@ function waitForRetry(text) {
         };
         retry.onclick = resume;
         window.addEventListener("online", resume);
-        // A modal would otherwise leave the recovery controls outside its focus scope.
-        root.querySelector("dialog[open]")?.close();
+        closeModals(root);
         root.inert = true;
         status.replaceChildren(text + " ", retry, " ", reloadButton());
         retry.focus();
@@ -187,7 +186,7 @@ async function flush() {
         } catch {
             updating = false;
             queue.length = 0;
-            root.querySelector("dialog[open]")?.close();
+            closeModals(root);
             status.replaceChildren("Could not refresh the page. ", reloadButton());
             break;
         }
@@ -206,6 +205,7 @@ function syncNode(node, next, restoreFields = false, control = null) {
                 || node.dataset.events !== next.dataset.events || node.placeholder !== next.placeholder);
         if (changedPassword || node.nodeName !== next.nodeName || node.nodeType !== next.nodeType
             || (node.dataset?.browserKey !== next.dataset?.browserKey)) {
+            closeModals(node);
             node.replaceWith(next.cloneNode(true));
             return;
         }
@@ -231,7 +231,10 @@ function syncNode(node, next, restoreFields = false, control = null) {
             if (existing[index]) syncNode(existing[index], child, restoreFields, control);
             else node.append(child.cloneNode(true));
         });
-        existing.slice(next.childNodes.length).forEach(child => child.remove());
+        for (const child of existing.slice(next.childNodes.length).reverse()) {
+            closeModals(child);
+            child.remove();
+        }
         if (isField && node.value !== liveValue) node.value = liveValue;
         if (node.type === "checkbox" && !pendingEdit) node.checked = next.checked;
     }
@@ -312,6 +315,14 @@ root.addEventListener("drop", event => {
     }
 });
 
+function closeModals(container) {
+    if (container.nodeType !== Node.ELEMENT_NODE) return;
+    // Close before detaching so the browser can return focus to the previous dialog.
+    const selector = "dialog[data-browser-modal][open]";
+    for (const dialog of [...container.querySelectorAll(selector)].reverse()) dialog.close();
+    if (container.matches(selector)) container.close();
+}
+
 const focusRequests = new WeakMap();
 function updateBrowserControls() {
     for (const field of root.querySelectorAll("[data-browser-focus]")) {
@@ -319,8 +330,9 @@ function updateBrowserControls() {
         if (focusRequests.has(field) && focusRequests.get(field) !== request) field.focus();
         focusRequests.set(field, request);
     }
-    const modal = root.querySelector("dialog[data-browser-modal]");
-    if (modal && !modal.open) modal.showModal();
+    for (const modal of root.querySelectorAll("dialog[data-browser-modal]:not([open])")) {
+        modal.showModal();
+    }
     updateMetrics();
 }
 

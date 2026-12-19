@@ -1,0 +1,87 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Multiple browser dialogs</title>
+<div data-browser-root="./events">
+    <div data-revision="0" data-browser-resync>
+        <dialog data-browser-modal aria-label="Sheet">
+            <button type="button" data-action="0.0" data-events="click">Show alert</button>
+            <button type="button" data-action="0.1" data-events="click" data-browser-dismiss>Dismiss</button>
+        </dialog>
+        <div>
+            <dialog data-browser-modal role="alertdialog" aria-label="Alert">
+                <button type="button" data-action="0.2" data-events="click" data-browser-dismiss>Cancel</button>
+            </dialog>
+        </div>
+    </div>
+</div>
+<p data-browser-status></p>
+<output id="result">Running</output>
+<script>
+const savedPage = document.querySelector("[data-revision]").cloneNode(true);
+</script>
+<script src="../../Sources/ServerBackend/browser-runtime.js"></script>
+<script>
+(async () => {
+    const result = document.querySelector("#result");
+    const sheet = document.querySelector("dialog");
+    const alert = () => document.querySelector('[role="alertdialog"]');
+    const requests = [];
+    let offline = false;
+    window.fetch = async (_, options) => {
+        if (offline) throw new TypeError("Offline");
+        const message = JSON.parse(options.body);
+        requests.push(message);
+        const page = savedPage.cloneNode(true);
+        if (message.action === "0.2") page.querySelector('[role="alertdialog"]').remove();
+        page.dataset.revision = requests.length;
+        return new Response(page.outerHTML);
+    };
+    function check(condition, reason) {
+        if (!condition) throw new Error(reason);
+    }
+    async function waitFor(condition, reason) {
+        for (let i = 0; i < 100; i++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+            if (condition()) return;
+        }
+        throw new Error("Timed out waiting for " + reason);
+    }
+    function checkStack() {
+        check(document.querySelectorAll("dialog:modal").length === 2, "Expected two open modals");
+        check(alert().contains(document.activeElement), "Alert did not receive focus");
+    }
+    try {
+        checkStack();
+        const cancel = new Event("cancel", { cancelable: true });
+        alert().dispatchEvent(cancel);
+        await waitFor(() => !alert(), "alert dismissal");
+        check(cancel.defaultPrevented && requests.length === 1 && requests[0].action === "0.2",
+            "Escape did not dismiss just the alert");
+        check(sheet.matches(":modal") && sheet.contains(document.activeElement), "Sheet lost focus");
+
+        sheet.querySelector("button").click();
+        await waitFor(alert, "a second dialog on update");
+        checkStack();
+        offline = true;
+        alert().querySelector("button").click();
+        const recovery = () => document.querySelector("[data-browser-status] button");
+        await waitFor(recovery, "Retry");
+        check(!document.querySelector("dialog[open]") && document.activeElement === recovery(),
+            "A modal blocked Retry");
+        offline = false;
+        recovery().click();
+        await waitFor(() => document.querySelector("dialog[open]"), "recovery");
+        checkStack();
+
+        document.querySelector("[data-revision]").removeAttribute("data-browser-resync");
+        offline = true;
+        alert().querySelector("button").click();
+        await waitFor(recovery, "Reload");
+        check(!document.querySelector("dialog[open]") && recovery().textContent === "Reload",
+            "A modal blocked Reload");
+        result.textContent = "PASS";
+    } catch (error) {
+        result.textContent = "FAIL — " + error.message;
+    }
+})();
+</script>
