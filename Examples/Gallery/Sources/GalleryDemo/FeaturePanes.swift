@@ -2,6 +2,13 @@ import Foundation
 import SwiftCrossUI
 import ServerBackend
 
+@MainActor
+private extension Text {
+    func webFocusIndicator(whenFocused: Bool) -> some View {
+        webTextClass(whenFocused ? "field-focused" : "field-unfocused")
+    }
+}
+
 struct InputsPane: View {
     struct Values: Codable {
         var passwordLength = 0

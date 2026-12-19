@@ -1,0 +1,25 @@
+/* Keep defaults local to the rendered view and easy for apps to override. */
+[data-browser-status]:empty { display: none; }
+:where([data-browser-root]) * { box-sizing: border-box; }
+:where([data-browser-root]) :is(form, h1, h2, h3, h4, h5, h6) { margin: 0; }
+:where([data-browser-root]) span { white-space: pre-wrap; overflow-wrap: anywhere; }
+:where([data-browser-root]) .stack { min-width: 0; }
+:where([data-browser-root]) .stack > * { min-width: 0; max-width: 100%; }
+:where([data-browser-root]) .row { flex-wrap: wrap; align-items: center; }
+:where([data-browser-root]) :is(.scroll, .navigation) { overflow: auto; }
+:where([data-browser-root]) .navigation .row { flex-wrap: nowrap; min-width: max-content; }
+:where([data-browser-root]) .navigation button { white-space: nowrap; }
+
+:where([data-browser-root]) :is(button, input, select, textarea) {
+    font: inherit;
+    color: inherit;
+    max-width: 100%;
+}
+:where([data-browser-root]) button span { overflow-wrap: normal; }
+:where([data-browser-root]) button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+:where([data-browser-root]) .styled-field::placeholder { color: var(--placeholder); opacity: 1; }
+:where([data-browser-root]) .styled-field:focus-visible { outline-color: var(--field-focus); }
+:where([data-browser-root]) .selectable-list { margin: 0; padding: 0; list-style: none; }
+:where([data-browser-root]) .selectable-list button { width: 100%; text-align: start; }
+:where([data-browser-root]) [data-browser-drag-source] { cursor: grab; }
+:where([data-browser-root]) [data-browser-drop-target] { border-style: dashed; }

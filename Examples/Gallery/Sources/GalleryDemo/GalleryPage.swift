@@ -44,17 +44,16 @@ public struct GalleryPage: View {
                 HStack(spacing: 6) {
                     ForEach(Pane.allCases, id: \.self) { item in
                         Button(item.rawValue) { state.pane = item }
-                            .font(.system(size: 14, weight: .semibold))
                             .webPaneButton(isSelected: pane == item)
                     }
                 }
             }
-            .webScrollAppearance(.navigation)
+            .webScrollAppearance(.navigation(label: "Demo panes"))
 
             ScrollView {
                 activePane(pane)
             }
-            .webScrollAppearance(.pane(id: pane.rawValue))
+            .webScrollAppearance(.section(key: pane.rawValue))
         }
     }
 
@@ -72,5 +71,12 @@ public struct GalleryPage: View {
             case .appearance: AppearancePane(values: $state.appearance)
             case .behavior: BehaviorPane(values: $state.behavior)
         }
+    }
+}
+
+private extension View {
+    func webPaneButton(isSelected: Bool) -> some View {
+        font(.system(size: 14, weight: .semibold))
+            .webButtonPressed(isSelected)
     }
 }

@@ -35,7 +35,7 @@ ssh "${ssh_options[@]}" "$host" '
 
 stage="$(mktemp -d /tmp/phoenix-gallery.XXXXXX)"
 trap 'rm -rf -- "$stage"' EXIT
-cp Sources/GalleryDemo/{gallery.css,sample.png} ../../Sources/ServerBackend/browser-runtime.js "$stage/"
+cp Sources/GalleryDemo/{gallery.css,sample.png} ../../Sources/ServerBackend/{base.css,browser-runtime.js} "$stage/"
 cat > "$stage/gallery.cgi" <<WRAPPER
 #!/bin/sh
 umask 077

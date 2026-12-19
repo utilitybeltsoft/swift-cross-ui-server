@@ -14,7 +14,7 @@ extension EnvironmentValues {
     @Entry var browserMetric: BrowserMetric? = nil
     @Entry var browserFocusRequest: Int? = nil
     @Entry var browserDismissButton = false
-    @Entry var browserFocusIndicator: Bool? = nil
+    @Entry var browserTextClass: String? = nil
     @Entry var browserDragAction: BrowserDragAction? = nil
 }
 
@@ -42,9 +42,9 @@ extension View {
 
 @MainActor
 extension Text {
-    /// Shows this text according to whether a control with a focus request is focused.
-    public func webFocusIndicator(whenFocused: Bool) -> some View {
-        environment(\.browserFocusIndicator, whenFocused)
+    /// Applies a CSS class to the HTML element rendered for this text.
+    public func webTextClass(_ name: String) -> some View {
+        environment(\.browserTextClass, name)
     }
 
     /// Displays a value measured by the browser, with this text as the initial value.

@@ -2,8 +2,9 @@
 
 public enum WebScrollAppearance: Equatable, Sendable {
     case standard
-    case navigation
-    case pane(id: String)
+    case navigation(label: String)
+    /// A section whose contents the browser replaces when the key changes.
+    case section(key: String)
     case dialog(title: String, alert: Bool = false)
 }
 
@@ -11,7 +12,7 @@ private enum WebScrollAppearanceKey: EnvironmentKey {
     static let defaultValue: WebScrollAppearance? = nil
 }
 
-private enum WebPaneSelectionKey: EnvironmentKey {
+private enum WebButtonPressedKey: EnvironmentKey {
     static let defaultValue: Bool? = nil
 }
 
@@ -21,9 +22,9 @@ extension EnvironmentValues {
         set { self[WebScrollAppearanceKey.self] = newValue }
     }
 
-    var webPaneSelection: Bool? {
-        get { self[WebPaneSelectionKey.self] }
-        set { self[WebPaneSelectionKey.self] = newValue }
+    var webButtonPressed: Bool? {
+        get { self[WebButtonPressedKey.self] }
+        set { self[WebButtonPressedKey.self] = newValue }
     }
 }
 
@@ -32,7 +33,8 @@ extension View {
         environment(\.webScrollAppearance, appearance)
     }
 
-    public func webPaneButton(isSelected: Bool) -> some View {
-        environment(\.webPaneSelection, isSelected)
+    /// Exposes a button's pressed state to assistive technology and CSS.
+    public func webButtonPressed(_ isPressed: Bool) -> some View {
+        environment(\.webButtonPressed, isPressed)
     }
 }

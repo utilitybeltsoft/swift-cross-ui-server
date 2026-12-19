@@ -56,5 +56,5 @@ The [deploy script](Deploy/deploy-gallery.sh) is specific to the existing
 `web-phoenix-demo` URL. It uploads the executable to
 `~/swiftcrossui-phoenix-demo/` outside the web root, checks it with a CGI GET,
 and generates the public `gallery.cgi` shell wrapper. Apache starts the
-executable through that wrapper. The shared browser script, gallery CSS,
-and sample PNG are served as static files.
+executable through that wrapper. Apache serves the backend's `base.css`
+and `browser-runtime.js` alongside `gallery.css` and the sample PNG.

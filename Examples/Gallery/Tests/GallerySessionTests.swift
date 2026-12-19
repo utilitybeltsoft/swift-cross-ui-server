@@ -12,6 +12,11 @@ import Testing
     var page = try GallerySession.open(directory: directory, eventPath: "./events").document(for: id)
     var revision = 0
     #expect(page.contains("src=\"./browser-runtime.js\""))
+    #expect(page.contains(#"href="./base.css""#))
+    #expect(page.contains(#"href="./gallery.css""#))
+    #expect(page.contains(#"<nav aria-label="Demo panes""#))
+    #expect(page.contains(#"<section data-browser-key="Button editor""#))
+    #expect(page.contains(#"aria-pressed="true""#))
     #expect(page.contains("data-browser-root=\"./events\""))
 
     func action(before text: String, tag: String = "button") throws -> String {
@@ -77,6 +82,8 @@ import Testing
     try event(action(before: "Appearance</span>"))
     #expect(page.contains("linear-gradient"))
     try event(action(before: "Behavior</span>"))
+    #expect(page.contains(#"class="field-focused""#))
+    #expect(page.contains(#"class="field-unfocused""#))
     try event(action(before: "Show alert</span>"))
     #expect(page.contains("<dialog aria-label=\"Keep the sample change?\""))
     try event(action(before: "Keep</span>"))

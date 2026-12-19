@@ -44,7 +44,7 @@ final class HTMLBackend: BackendFeatures.BaseStubs {
     func updateTextView(_ widget: Widget, content: String, environment: EnvironmentValues) {
         widget.text = content
         widget.attributes["data-browser-metric"] = environment.browserMetric?.rawValue
-        widget.attributes["data-browser-focus-indicator"] = environment.browserFocusIndicator.map { String($0) }
+        widget.attributes["class"] = environment.browserTextClass
         switch environment.webTextRole {
             case .heading(let level): widget.tag = "h\(level)"
             case .status: widget.attributes["role"] = "status"
@@ -98,9 +98,7 @@ final class HTMLBackend: BackendFeatures.BaseStubs {
                 case nil: break
             }
         }
-        if let selected = environment.webPaneSelection {
-            button.attributes["aria-pressed"] = String(selected)
-        }
+        button.attributes["aria-pressed"] = environment.webButtonPressed.map { String($0) }
         if let appearance = environment.webButtonAppearance {
             applyTypography(to: button, environment: environment, family: appearance.fontFamily)
             applyAppearance(to: button, environment: environment, fill: appearance.fill,

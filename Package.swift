@@ -17,7 +17,7 @@ let package = Package(
         .target(
             name: "ServerBackend",
             dependencies: [.product(name: "SwiftCrossUI", package: "swift-cross-ui")],
-            resources: [.copy("browser-runtime.js")],
+            resources: [.copy("browser-runtime.js"), .copy("base.css")],
             // Match the upstream backend protocol's closure sendability.
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

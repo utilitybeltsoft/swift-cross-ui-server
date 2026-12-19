@@ -9,21 +9,26 @@ extension HTMLBackend {
     func updateScrollContainer(_ widget: Widget, environment: EnvironmentValues, bounceHorizontally: Bool,
         bounceVertically: Bool, hasHorizontalScrollBar: Bool, hasVerticalScrollBar: Bool
     ) {
+        // A retained view can change its scroll appearance between renders.
+        for name in ["class", "aria-label", "data-browser-key", "data-browser-modal", "role"] {
+            widget.attributes[name] = nil
+        }
+        widget.style["max-height"] = nil
         switch environment.webScrollAppearance {
-            case .navigation:
+            case .navigation(let label):
                 widget.tag = "nav"
                 widget.attributes["class"] = "navigation"
-                widget.attributes["aria-label"] = "Demo panes"
-            case .pane(let id):
+                widget.attributes["aria-label"] = label
+            case .section(let key):
                 widget.tag = "section"
-                widget.attributes["class"] = "pane"
-                widget.attributes["data-browser-key"] = id
+                widget.attributes["data-browser-key"] = key
             case .dialog(let title, let alert):
                 widget.tag = "dialog"
                 widget.setFlag("data-browser-modal", true)
                 widget.attributes["aria-label"] = title
                 widget.attributes["role"] = alert ? "alertdialog" : nil
             default:
+                widget.tag = "div"
                 widget.attributes["class"] = "scroll"
                 if bounceVertically { widget.style["max-height"] = "\(max(widget.size.y, 116))px" }
         }

@@ -22,9 +22,19 @@ public struct BrowserEvent: Decodable, Sendable {
 /// The document and fragment format shared by apps using the HTML backend.
 public enum BrowserPage {
     public static let scriptName = "browser-runtime.js"
+    public static let baseStylesheetName = "base.css"
 
     public static func script() throws -> Data {
-        guard let url = Bundle.module.url(forResource: "browser-runtime", withExtension: "js") else {
+        try resource(scriptName)
+    }
+
+    /// Serve this resource as CSS alongside the browser script.
+    public static func baseStylesheet() throws -> Data {
+        try resource(baseStylesheetName)
+    }
+
+    private static func resource(_ name: String) throws -> Data {
+        guard let url = Bundle.module.url(forResource: name, withExtension: nil) else {
             throw CocoaError(.fileNoSuchFile)
         }
         return try Data(contentsOf: url)
@@ -49,14 +59,8 @@ public enum BrowserPage {
           <meta name="color-scheme" content="light dark">
           <title>\(escapeHTML(title))</title>
           <link rel="icon" href="data:,">
+          <link rel="stylesheet" href="./\(baseStylesheetName)">
           \(stylesheetLink)
-          <style>
-            [data-browser-status]:empty,
-            [data-browser-root]:not(:has([data-browser-focus]:focus)) [data-browser-focus-indicator="true"],
-            [data-browser-root]:has([data-browser-focus]:focus) [data-browser-focus-indicator="false"] {
-              display: none;
-            }
-          </style>
           <script src="./\(scriptName)" defer></script>
         </head>
         <body>

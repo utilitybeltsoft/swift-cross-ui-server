@@ -80,7 +80,7 @@ struct ControlGallery: View {
                         values.pickedUp.toggle()
                     }
                     .webDragSource(group: "gallery-sample") { values.pickedUp = true }
-                    .webPaneButton(isSelected: values.pickedUp)
+                    .webButtonPressed(values.pickedUp)
                     Button("Drop here", action: drop)
                         .webDropTarget(group: "gallery-sample", onDrop: drop)
                 }

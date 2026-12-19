@@ -46,17 +46,13 @@ struct GalleryServer {
             }
         }
 
-        let script = try BrowserPage.script()
-        app.get(PathComponent.constant(BrowserPage.scriptName)) { _ in
-            Response(headers: ["Content-Type": "text/javascript; charset=utf-8"], body: .init(data: script))
-        }
-
-        for (name, suffix, type) in [
-            ("gallery", "css", "text/css; charset=utf-8"),
-            ("sample", "png", "image/png"),
+        for (name, asset, type) in [
+            (BrowserPage.scriptName, try BrowserPage.script(), "text/javascript; charset=utf-8"),
+            (BrowserPage.baseStylesheetName, try BrowserPage.baseStylesheet(), "text/css; charset=utf-8"),
+            ("gallery.css", try GalleryDocument.asset("gallery", extension: "css"), "text/css; charset=utf-8"),
+            ("sample.png", try GalleryDocument.asset("sample", extension: "png"), "image/png"),
         ] {
-            let asset = try GalleryDocument.asset(name, extension: suffix)
-            app.get(PathComponent.constant("\(name).\(suffix)")) { _ in
+            app.get(PathComponent.constant(name)) { _ in
                 Response(headers: ["Content-Type": type], body: .init(data: asset))
             }
         }
