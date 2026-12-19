@@ -18,9 +18,9 @@ function send(control, event, value = "") {
     if (event === "input" && last?.event === event && last.action === action
         && last.scope === scope && last.dark === dark) {
         last.value = value;
+        last.control = control;
     } else {
-        const passwordField = event === "password-submit" ? control : null;
-        queue.push({ action, event, value, scope, dark, passwordField });
+        queue.push({ action, event, value, scope, dark, control });
     }
     void flush();
 }
@@ -152,7 +152,7 @@ async function flush() {
         } else if (message.scope !== fragment.dataset.browserScope) continue;
         try {
             const endpoint = new URL(root.dataset.browserRoot, document.baseURI);
-            const field = message.passwordField;
+            const field = message.event === "password-submit" ? message.control : null;
             if (field) {
                 if (!root.contains(field) || field.disabled || field.value !== message.value) continue;
                 if (location.protocol !== "https:" || endpoint.protocol !== "https:" || endpoint.origin !== location.origin) {
@@ -179,7 +179,7 @@ async function flush() {
             const conflict = stale && (!refresh || queue.length > 0);
             if (stale || notice) queue.length = 0;
             updating = true;
-            syncNode(fragment, next, stale || !!notice);
+            syncNode(fragment, next, stale || !!notice, message.control);
             updateBrowserControls();
             updating = false;
             if (!refresh && message.dark !== theme.matches) schemePending = true;
@@ -195,9 +195,11 @@ async function flush() {
     sending = false;
 }
 
-function syncNode(node, next, restoreFields = false) {
-    // isEqualNode compares markup, not unsaved live values and checkboxes.
-    if ((restoreFields && node.nodeType === Node.ELEMENT_NODE) || !node.isEqualNode(next)) {
+function syncNode(node, next, restoreFields = false, control = null) {
+    // A binding may keep its previous value. Follow the event's path even when
+    // the markup is identical, since live values and checked state can differ.
+    const reconcile = node.nodeType === Node.ELEMENT_NODE && (restoreFields || node.contains(control));
+    if (reconcile || !node.isEqualNode(next)) {
         // Never carry a password into a replacement field, especially a text input.
         const changedPassword = (node.type === "password" || next.type === "password")
             && (node.type !== next.type || node.dataset.action !== next.dataset.action
@@ -226,7 +228,7 @@ function syncNode(node, next, restoreFields = false) {
         }
         const existing = [...node.childNodes];
         [...next.childNodes].forEach((child, index) => {
-            if (existing[index]) syncNode(existing[index], child, restoreFields);
+            if (existing[index]) syncNode(existing[index], child, restoreFields, control);
             else node.append(child.cloneNode(true));
         });
         existing.slice(next.childNodes.length).forEach(child => child.remove());

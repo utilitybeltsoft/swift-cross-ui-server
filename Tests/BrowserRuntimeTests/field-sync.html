@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser field synchronization</title>
+<div data-browser-root="./events">
+    <div data-revision="0" data-browser-scope="editor">
+        <section>
+            <div><input type="text" value="100" data-action="0.0" data-events="input submit"></div>
+            <textarea data-action="0.1" data-events="input">Saved</textarea>
+            <input type="checkbox" data-action="0.2" data-events="change">
+            <select data-action="0.3" data-events="change">
+                <option value="" disabled hidden selected>No selection</option>
+                <option value="0">Ocean</option>
+            </select>
+            <input type="date" value="2026-01-01" data-action="0.4" data-events="change">
+            <input type="password" data-action="0.5" data-events="password-submit">
+        </section>
+    </div>
+</div>
+<p data-browser-status></p>
+<output id="result">Running</output>
+<script src="../../Sources/ServerBackend/browser-runtime.js"></script>
+<script>
+(async () => {
+    const result = document.querySelector("#result");
+    const page = document.querySelector("[data-revision]");
+    const [text, notes, checkbox, picker, date, password] = page.querySelectorAll("input, textarea, select");
+    const saved = page.cloneNode(true);
+    const requests = [];
+    // A binding can accept an event but keep its old value. Only the revision changes.
+    window.fetch = async (_, options) => {
+        requests.push({ message: JSON.parse(options.body), liveText: text.value });
+        saved.dataset.revision = requests.length;
+        return new Response(saved.outerHTML);
+    };
+    function check(condition, reason) {
+        if (!condition) throw new Error(reason);
+    }
+    async function waitForRevision(revision) {
+        for (let i = 0; i < 100; i++) {
+            if (Number(page.dataset.revision) === revision) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        throw new Error("Timed out waiting for revision " + revision);
+    }
+    try {
+        date.value = "2026-02-01";
+        password.value = "unsent";
+        for (const value of ["101", "102"]) {
+            text.value = value;
+            text.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await waitForRevision(2);
+        check(requests[1].message.value === "102" && requests[1].liveText === "102", "Lost a newer edit");
+        check(text.value === "100", "Did not restore the clamped value");
+        check(date.value === "2026-02-01" && password.value === "unsent", "Overwrote an unrelated draft");
+
+        text.value = "103";
+        text.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        await waitForRevision(3);
+        check(requests[2].message.event === "submit" && text.value === "100", "Ignored the submit response");
+
+        notes.value = "Discard";
+        notes.dispatchEvent(new Event("input", { bubbles: true }));
+        checkbox.click();
+        picker.value = "0";
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+        await waitForRevision(6);
+        check(notes.value === "Saved" && !checkbox.checked && picker.value === "", "Ignored a field response");
+        check(requests.length === 6, "Restoring fields caused extra requests");
+        result.textContent = "PASS";
+    } catch (error) {
+        result.textContent = "FAIL — " + error.message;
+    }
+})();
+</script>
