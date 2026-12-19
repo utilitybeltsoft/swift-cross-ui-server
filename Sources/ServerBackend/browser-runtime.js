@@ -211,7 +211,7 @@ function syncNode(node, next, restoreFields = false) {
             node.data = next.data;
             return;
         }
-        const isField = node.matches("input:not([type=hidden]), textarea, select");
+        const isField = node.matches("input, textarea, select");
         const pendingEdit = isField && queue.some(({ action }) => action === node.dataset.action);
         const keepValue = isField && (node.type === "password" || pendingEdit);
         const liveValue = keepValue ? node.value : next.value;
@@ -235,9 +235,11 @@ function syncNode(node, next, restoreFields = false) {
     }
 }
 
-root.addEventListener("submit", event => {
+root.addEventListener("click", event => {
+    const button = event.target.closest("button[data-action]:enabled");
+    if (!button || !root.contains(button) || event.defaultPrevented) return;
     event.preventDefault();
-    send(event.submitter ?? event.target.querySelector("button[data-action]"), "click");
+    send(button, "click");
 });
 
 const segments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;

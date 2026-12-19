@@ -20,7 +20,7 @@
     function fragment() {
         return `<div data-revision="${revision}" data-browser-scope="editor" data-browser-scheme="${scheme}" data-browser-resync="">
             <input type="text" data-action="0.0" data-events="input" value="${saved}">
-            <form><button type="submit" data-action="0.1" data-events="click">Clicks: ${clicks}</button></form>
+            <button type="button" data-action="0.1" data-events="click"><span>Clicks: ${clicks}</span></button>
         </div>`;
     }
     page.innerHTML = fragment();
@@ -89,9 +89,15 @@
                 && saved === "latest" && page.querySelector("input").value === saved, "Lost queued edit");
 
             requests.length = 0;
-            page.querySelector("button").click();
+            const button = page.querySelector("button");
+            button.disabled = true;
+            button.querySelector("span").click();
+            check(requests.length === 0, "Sent a click from a disabled button");
+            button.disabled = false;
+            button.querySelector("span").click();
             await waitForRevision(3);
-            check(requests.filter(m => m.event === "click").length === 1, "Replayed an ambiguous click");
+            check(requests[0].action === "0.1" && requests.filter(m => m.event === "click").length === 1,
+                "Expected one click on the button containing the label");
             check(committedID && requests.some(m => m.event === "resync" && m.action === "" && m.value === ""
                 && m.requestID === committedID),
                 "Missing read-only resync");

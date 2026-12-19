@@ -29,11 +29,11 @@ final class HTMLWidget {
         attributes[name] = enabled ? "" : nil
     }
 
-    func html(path: String, eventPath: String, isLayer: Bool = false) -> String {
+    func html(path: String, isLayer: Bool = false) -> String {
         var attributes = attributes
         var style = style
         applyStackLayout(attributes: &attributes, style: &style)
-        if isLayer && click == nil { style["grid-area"] = "1 / 1" }
+        if isLayer { style["grid-area"] = "1 / 1" }
         if !style.isEmpty {
             attributes["style"] = style.sorted { $0.key < $1.key }
                 .map { "\($0.key):\($0.value)" }.joined(separator: ";")
@@ -43,7 +43,7 @@ final class HTMLWidget {
             attributes["data-events"] = (Array(events.keys) + (click == nil ? [] : ["click"]))
                 .sorted().joined(separator: " ")
         }
-        if click != nil { attributes["type"] = "submit" }
+        if tag == "button" { attributes["type"] = "button" }
         let serialized = attributes.sorted { $0.key < $1.key }.map { name, value in
             " \(name)=\"\(escapeHTML(value))\""
         }.joined()
@@ -56,18 +56,9 @@ final class HTMLWidget {
         var content = leadingNewline + escapeHTML(text)
         for (index, child) in children.enumerated() {
             if stackLayout != nil && !child.participatesInStack { continue }
-            content += child.html(path: "\(path).\(index)", eventPath: eventPath, isLayer: stackLayout?.isOverlay == true)
+            content += child.html(path: "\(path).\(index)", isLayer: stackLayout?.isOverlay == true)
         }
-        let element = opening + content + "</\(tag)>"
-        if click != nil {
-            // The form is the direct grid item for a clickable control.
-            let placement = isLayer ? #" style="grid-area:1 / 1""# : ""
-            return """
-                <form method="post" action="\(escapeHTML(eventPath))"\(placement)>
-                <input type="hidden" name="action" value="\(path)">\(element)</form>
-                """
-        }
-        return element
+        return opening + content + "</\(tag)>"
     }
 
     func widget(at path: ArraySlice<Substring>) -> HTMLWidget? {

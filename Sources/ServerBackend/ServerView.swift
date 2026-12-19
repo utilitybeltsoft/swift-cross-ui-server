@@ -6,10 +6,13 @@ import Foundation
 public final class ServerView<Content: View> {
     private let root: ViewGraphNode<Content, HTMLBackend>
     private let environment: EnvironmentValues
-    private let eventPath: String
 
-    public init(_ content: Content, eventPath: String = "/events", dark: Bool = false) {
-        self.eventPath = eventPath
+    @available(*, deprecated, message: "Set the event path on BrowserPage.document instead.")
+    public convenience init(_ content: Content, eventPath: String, dark: Bool = false) {
+        self.init(content, dark: dark)
+    }
+
+    public init(_ content: Content, dark: Bool = false) {
         let backend = HTMLBackend()
         let environment = EnvironmentValues(backend: backend)
             .with(\.window, HTMLBackend.Window())
@@ -27,7 +30,7 @@ public final class ServerView<Content: View> {
         _ = root.computeLayout(proposedSize: ProposedViewSize(960, 720), environment: environment)
         _ = root.commit()
         StackLayoutReader().transform(node: root)
-        return root.widget.html(path: "0", eventPath: eventPath)
+        return root.widget.html(path: "0")
     }
 
     public func click(_ id: String) -> String? { send(id, event: "click", value: "") }

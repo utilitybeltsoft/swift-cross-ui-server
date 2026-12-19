@@ -75,7 +75,7 @@ func conditionalSpacerKeepsTheStackGap(isVisible: Bool) {
 }
 
 @MainActor
-@Test func zStackAlignsTheClickableFormAndPreservesItsAction() throws {
+@Test func zStackAlignsTheButtonAndPreservesItsAction() throws {
     var clicked = false
     let view = ServerView(ZStack(alignment: .bottomTrailing) {
         Text("under")
@@ -83,7 +83,9 @@ func conditionalSpacerKeepsTheStackGap(isVisible: Bool) {
     })
     let html = view.render()
     #expect(html.contains("place-items:end end"))
-    #expect(html.contains(#"<form method="post" action="/events" style="grid-area:1 / 1">"#))
+    let start = try #require(html.range(of: "<button "))
+    let button = html[start.upperBound...].prefix { $0 != ">" }
+    #expect(button.contains("grid-area:1 / 1"))
     let attribute = try #require(html.range(of: "data-action=\""))
     let action = String(html[attribute.upperBound...].prefix { $0 != "\"" })
     #expect(view.click(action) != nil)

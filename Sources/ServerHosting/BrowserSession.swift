@@ -183,7 +183,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     private func makeView(_ state: RequestState, dark: Bool) -> ServerView<Content> {
         let binding = Binding(get: { state.value }, set: { state.value = $0 })
-        return ServerView(content(binding), eventPath: eventPath, dark: dark)
+        return ServerView(content(binding), dark: dark)
     }
 
     private final class RequestState {
