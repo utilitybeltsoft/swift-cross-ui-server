@@ -11,9 +11,9 @@ The script builds the gallery in **Deploy/Gallery/** and stops. It never
 connects to a deployment server. The first run may download about 2 GB of
 Swift build tools.
 
-Each build removes stale files from that local output folder. Keep the
-public and private folders in their [generated layout](../../Docs/SwiftServerDeployment.md#gallery-build-details)
-when copying them to a Linux host.
+Each build removes stale files from that local output folder. To update a
+Linux host, copy the private executable and the public files to their
+[two destinations](../../Docs/SwiftServerDeployment.md#upload-the-gallery).
 
 ## Run locally
 

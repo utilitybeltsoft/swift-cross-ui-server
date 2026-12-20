@@ -90,12 +90,19 @@ image come from [GalleryDemo](../Examples/Gallery/Sources/GalleryDemo). The buil
 [.htaccess](../Examples/Gallery/Deploy/.htaccess) and generates the `gallery.cgi` shell
 wrapper that starts the private Swift executable.
 
-The build stops after refreshing `Deploy/Gallery/`. It has no upload step.
-When copying the output to a Linux host, keep both folders under the same
-parent. Only `html/` should be public. The wrapper finds the private
-executable relative to its own location. The CGI reads `SCRIPT_NAME` to
-scope the cookie to the gallery's URL directory.
+## Upload the gallery
 
-Preserve the private `swiftcrossui-phoenix-demo/gallery-sessions/`
-directory on the host across updates. It holds the signing key and saved
-sessions. Local cleanup leaves remote files unchanged.
+The build stops on your Mac. Start in `Deploy/Gallery/` and update only
+these two folders on the server. Neither parent folder needs write access.
+
+1. **Private** — Copy `swiftcrossui-phoenix-demo/GalleryCGI` into
+   `~/swiftcrossui-phoenix-demo/`. Replace only that executable and keep its
+   permissions at `0700`. Leave `gallery-sessions/` in place. It holds the
+   signing key and saved sessions.
+2. **Public** — Copy the contents of `html/apps/swiftcrossui/web-phoenix-demo/`
+   into `~/html/apps/swiftcrossui/web-phoenix-demo/`. Include the hidden
+   `.htaccess` file and keep `gallery.cgi` executable (`0755`). Remove obsolete
+   files only inside this public demo folder.
+
+The wrapper finds the private executable relative to its own location.
+The CGI reads `SCRIPT_NAME` to scope the cookie to the gallery's URL directory.
