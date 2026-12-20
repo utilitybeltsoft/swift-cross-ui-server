@@ -1,7 +1,8 @@
 # SwiftCrossUI server backend
 
 This repository contains a reusable SwiftCrossUI HTML backend and a separate
-[gallery demo](Examples/Gallery/README.md).
+[gallery demo](Examples/Gallery/README.md). If you use an unversioned
+checkout, see [Migrating to 0.1.0](#migrating-to-010).
 
 > **Using `BrowserSession`?** Keep values that must survive a click in the
 > session's `Codable` state. `BrowserSession` builds a fresh view for the event
@@ -229,22 +230,58 @@ run behind a proxy, configure your host to obtain the verified client address
 from a trusted proxy. Ignore forwarding headers supplied directly by visitors.
 Many different addresses can still fill the directory.
 
-In a custom async host, use
-`try await session.forClient(at: peerIP).send(event, session: id)` so a
-request can suspend while another process updates the same session.
-Use the synchronous overload for single-request hosts such as CGI. Without
-a client address only the directory limit applies. Map `clientLimitReached`
-to HTTP 429 with `Retry-After: 60` and `capacityReached` to HTTP 503.
+[Custom HTTP hosts](#custom-http-hosts) should pass the trusted peer address
+to `forClient(at:)`. Without an address only the directory limit applies.
+Map `clientLimitReached` to HTTP 429 with `Retry-After: 60` and
+`capacityReached` to HTTP 503.
 
-Custom `BrowserSessionHandling` implementations must provide a `cookieSigner`.
-Use `try SessionCookieSigner(key: secret)` with 32 random bytes kept private
-and shared across processes. In a custom HTTP host, call
-`session.cookieSigner.session(for: cookieValue, name: cookieName)` on page
-loads and return its cookie to the browser. On POST, require a UUID from
-`session.cookieSigner.verifiedID(for: cookieValue, name: cookieName)` before
-calling `send`. See the [Vapor example](Examples/Gallery/Sources/GalleryServer/GalleryServer.swift).
+## Migrating to 0.1.0
 
-## Migrating from the gallery helpers
+`0.1.0` is the first Git tag for the PhoenixApproach package. To pin this
+version in your app's `Package.swift`, replace the example URL below with
+the URL of your Git repository.
+
+```swift
+.package(url: "file:///absolute/path/to/phoenix-approach", exact: "0.1.0")
+```
+
+A `.package(path:)` dependency follows your working copy. When upgrading,
+deploy the matching [browser script and stylesheet](#use-the-backend-in-another-swiftcrossui-app).
+
+### Custom session handlers
+
+The built-in `BrowserSession` already implements the updated
+[BrowserSessionHandling](Sources/ServerHosting/BrowserSession.swift) protocol.
+For your own conforming type, keep `document(for:)` and apply these changes.
+
+| Previous implementation | Migrating to 0.1.0 |
+| --- | --- |
+| No cookie signer | Add `let cookieSigner: SessionCookieSigner` and initialize it with `try SessionCookieSigner(key: secret)`. Use a private 32-byte random key shared across requests, processes and deployments. |
+| Synchronous `send(_:session:)` | Keep it for CGI. Swift accepts it for both the synchronous and asynchronous requirements. Implement the `async throws` overload separately if waiting for storage would block the main actor. |
+| No `forClient(at:)` | The default returns `self`. Implement or forward this method to enforce per-address limits. |
+
+The [synchronous store test](Tests/ServerHostingTests/BrowserSessionHandlingTests.swift)
+shows a minimal conformer called through both entry points.
+
+### Custom HTTP hosts
+
+`CGIHost` handles cookies and client addresses automatically. In your own
+request handlers, replace parsing a UUID from the cookie with these steps.
+
+1. On GET or HEAD, use `session.cookieSigner.session(for: cookieValue, name: cookieName)`.
+   Return its `cookie` to the browser and use its `id` for `document(for:)` on GET.
+2. On POST, require an ID from `session.cookieSigner.verifiedID(for: cookieValue, name: cookieName)`.
+   Reject missing, invalid or unsigned cookies with HTTP 400. The visitor
+   can reload to start a new session.
+3. In async code calling `BrowserSession` or `any BrowserSessionHandling`, use
+   `try await session.forClient(at: peerIP).send(event, session: id)`.
+   Synchronous callers use `try` without `await`.
+
+See the [Vapor example](Examples/Gallery/Sources/GalleryServer/GalleryServer.swift)
+for request validation, [password submission](#password-submission) for
+HTTPS requirements and [session limits](#session-limits) for error responses.
+
+### Migrating from the gallery helpers
 
 | Previous API | Reusable API |
 | --- | --- |

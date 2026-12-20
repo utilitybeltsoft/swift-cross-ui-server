@@ -13,12 +13,24 @@ public enum BrowserSessionError: Error {
     case clientLimitReached
 }
 
+/// A session store for CGI or a custom HTTP host. The host verifies the
+/// session cookie before passing a visitor's ID to these methods.
 @MainActor
 public protocol BrowserSessionHandling: Sendable {
+    /// Use the same private signing key across requests and server processes.
     var cookieSigner: SessionCookieSigner { get }
+
+    /// Returns a handler scoped to the trusted peer address. The default
+    /// returns `self` and applies no per-address limits.
     func forClient(at address: String?) -> Self
     func document(for id: UUID) throws -> String
+
+    /// Handles a synchronous request, including events from `CGIHost`.
     func send(_ event: BrowserEvent, session id: UUID) throws -> BrowserResult
+
+    /// Swift can use the synchronous implementation for both requirements.
+    /// Provide this overload to suspend during waits instead of blocking
+    /// other requests on the main actor.
     func send(_ event: BrowserEvent, session id: UUID) async throws -> BrowserResult
 }
 
