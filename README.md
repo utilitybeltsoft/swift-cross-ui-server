@@ -14,7 +14,7 @@ checkout, see [Migrating to 0.1.0](#migrating-to-010).
 | --- | --- |
 | [Sources/ServerBackend](Sources/ServerBackend) | SwiftCrossUI widgets rendered as HTML, the browser event format, the base stylesheet, and the browser script. |
 | [Sources/ServerHosting](Sources/ServerHosting) | Optional hosting support for rebuilding a SwiftCrossUI view from saved session state on each request. It also provides a CGI request handler. |
-| [Examples/Gallery](Examples/Gallery) | An independent Swift package that uses the two libraries. It contains the gallery views, assets, Vapor and CGI executables, and its own deploy script. |
+| [Examples/Gallery](Examples/Gallery) | An independent Swift package with the gallery views, assets, Vapor and CGI executables, and [instructions for building and deploying the gallery](Examples/Gallery/README.md#deploy-this-gallery-on-the-shared-linux-host). |
 | [Docs/SwiftServerDeployment.md](Docs/SwiftServerDeployment.md) | How to build and host an ordinary Swift server executable or a SwiftCrossUI web app. |
 
 ## Use the backend in another SwiftCrossUI app

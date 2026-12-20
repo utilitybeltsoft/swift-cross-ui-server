@@ -52,25 +52,76 @@ visitors a specific message when a save exceeds either limit.
 
 ## Deploy this gallery on the shared Linux host
 
-For general build and hosting choices, see
-[Building and hosting a Swift server executable](../../Docs/SwiftServerDeployment.md).
-Use a Swift.org toolchain with its matching Static Linux SDK.
-SwiftCrossUI 0.11.0 needs a small
-[musl import patch](../../Docs/Patches/swiftcrossui-musl.patch) for this build.
-Apply it to a disposable checkout of the `v0.11.0` tag and point
-`SWIFTCROSSUI_SOURCE` at that directory. Both packages use this override.
+Run these commands from the **repository root**. The
+[build script](Deploy/build-gallery.sh) uses the Swift.org toolchain and
+its matching [Static Linux SDK](../../Docs/SwiftServerDeployment.md#build-for-the-server).
+Check the installed SDKs with `swift sdk list`. The upload also needs
+`rsync` and SSH access to the existing host with a trusted host key.
+
+### Build and inspect
 
 ```sh
-SWIFTCROSSUI_SOURCE=/absolute/path/to/patched/swift-cross-ui \
-swift build --build-system native --scratch-path .build/linux \
-    --swift-sdk x86_64-swift-linux-musl --disable-experimental-prebuilts \
-    --product GalleryCGI -Xlinker -s
-Deploy/deploy-gallery.sh .build/linux/x86_64-swift-linux-musl/debug/GalleryCGI
+./Examples/Gallery/Deploy/build-gallery.sh
+ls -la Deploy/Gallery/html/apps/swiftcrossui/web-phoenix-demo/
 ```
 
-The [deploy script](Deploy/deploy-gallery.sh) is specific to the existing
-`web-phoenix-demo` URL. It uploads the executable to
-`~/swiftcrossui-phoenix-demo/` outside the web root, checks it with a CGI GET,
-and generates the public `gallery.cgi` shell wrapper. Apache starts the
-executable through that wrapper. Apache serves the backend's `base.css`
-and `browser-runtime.js` alongside `gallery.css` and the sample PNG.
+The build uses the pinned dependencies and applies the
+[musl import patch](../../Docs/Patches/swiftcrossui-musl.patch) in the
+dedicated `Examples/Gallery/.build/linux` checkout. It ignores the
+development override `SWIFTCROSSUI_SOURCE`. To package a matching static
+x86-64 Linux executable you have already built, run
+`./Examples/Gallery/Deploy/build-gallery.sh /path/to/GalleryCGI` instead.
+
+Each build refreshes the following Git-ignored folder, removing stale
+output. Keep your edits in the source files. Building does not contact
+the deployment host.
+
+```text
+Deploy/Gallery/
+├── deploy.sh
+├── html/apps/swiftcrossui/web-phoenix-demo/
+│   ├── .htaccess
+│   ├── base.css
+│   ├── browser-runtime.js
+│   ├── gallery.cgi
+│   ├── gallery.css
+│   └── sample.png
+└── swiftcrossui-phoenix-demo/
+    └── GalleryCGI
+```
+
+The shared stylesheet and browser script come from
+[ServerBackend](../../Sources/ServerBackend). The gallery stylesheet and
+image come from [GalleryDemo](Sources/GalleryDemo). The build copies
+[.htaccess](Deploy/.htaccess) and generates the `gallery.cgi` shell
+wrapper that starts the private Swift executable.
+
+### Preview and upload
+
+**Deployment deletes every obsolete file and subdirectory in
+`~/html/apps/swiftcrossui/web-phoenix-demo/`**, including hidden files
+and old scripts such as `gallery.js`. Keep unrelated content elsewhere.
+Preview the changes to the server and check the `*deleting` lines.
+
+```sh
+./Deploy/Gallery/deploy.sh --dry-run
+```
+
+To upload that same build, run the following command.
+
+```sh
+./Deploy/Gallery/deploy.sh
+```
+
+The [upload script](Deploy/deploy.sh) verifies the destination and checks
+the new executable with a CGI GET using temporary session data. It mirrors
+the six public files, then activates the executable. Only the public demo
+directory is mirrored. The private `~/swiftcrossui-phoenix-demo/gallery-sessions/`
+directory, signing key and saved sessions stay on the server.
+
+For a one-step build and upload, run
+`./Examples/Gallery/Deploy/deploy-gallery.sh`. This command also accepts an
+existing binary path. Put `--dry-run` first to preview the new build.
+
+Run `./Examples/Gallery/IntegrationTests/deployment.sh` to test the scripts
+against disposable local directories without connecting to the server.
