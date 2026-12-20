@@ -16,11 +16,11 @@ bundle="$repo/Deploy/Gallery"
 mkdir -p "$work/bin" "$repo/$gallery/Sources/GalleryDemo" "$repo/Sources/ServerBackend"
 cp "$gallery"/Sources/GalleryDemo/{gallery.css,sample.png} "$repo/$gallery/Sources/GalleryDemo/"
 cp Sources/ServerBackend/{base.css,browser-runtime.js} "$repo/Sources/ServerBackend/"
-cp -R "$gallery/Deploy" "$repo/$gallery/"
-for script in "$gallery/Deploy/"*.sh; do
-    sed -e "s|/home/ut/utilitybelt\\.software|$HOME|g" \
-        -e 's/utilitybelt\.software@utilitybelt\.software/gallery.invalid/g' "$script" > "$repo/$script"
-done
+mkdir -p "$repo/$gallery/Deploy"
+cp "$gallery/Deploy/.htaccess" "$repo/$gallery/Deploy/"
+test -x deploy.command
+sed -e "s|/home/ut/utilitybelt\\.software|$HOME|g" \
+    -e 's/utilitybelt\.software@utilitybelt\.software/gallery.invalid/g' deploy.command > "$repo/deploy.command"
 for tool in cat chmod cmp cp diff dirname grep install ln mkdir mktemp mv rm sh touch; do
     ln -s "$(type -P "$tool")" "$work/bin/$tool"
 done
@@ -40,6 +40,13 @@ args=("$@")
 last=$(( $# - 1 ))
 dest=${args[last]#gallery.invalid:}
 [[ $dest == "$TMPDIR/"* && $dest != */../* ]]
+if [[ ${args[last]} == gallery.invalid:* ]]; then
+    if [[ " $* " == *" --dry-run "* ]]; then
+        touch "$TMPDIR/previewed"
+    else
+        test -e "$TMPDIR/previewed"
+    fi
+fi
 args[last]=$dest
 exec "$REAL_RSYNC" "${args[@]}"
 EOF
@@ -60,18 +67,9 @@ echo checked > "$TMPDIR/smoked"
 test ! -e "$TMPDIR/fail"
 printf 'Status: 200 OK\r\n\r\nTry this button\n'
 EOF
-chmod +x "$work/bin/"{file,rsync,ssh} "$work/GalleryCGI"
+chmod +x "$work/bin/"{file,rsync,ssh} "$work/GalleryCGI" "$repo/deploy.command"
 export PATH="$work/bin"
 cd "$repo"
-"$gallery/Deploy/build-gallery.sh" "$work/GalleryCGI"
-touch "$bundle/$public/gallery.js"
-"$gallery/Deploy/build-gallery.sh" "$work/GalleryCGI"
-test ! -e "$bundle/$public/gallery.js"
-for asset in .htaccess base.css browser-runtime.js gallery.css gallery.cgi sample.png; do
-    test -s "$bundle/$public/$asset"
-done
-test -x "$bundle/$public/gallery.cgi"
-
 mkdir -p "$HOME/$public/old" "$HOME/$private/gallery-sessions"
 touch "$HOME/$public/"{.obsolete,gallery.js,old/obsolete}
 echo wrapper > "$HOME/$public/gallery.cgi"
@@ -81,32 +79,91 @@ echo private > "$HOME/$private/gallery-sessions/session-cookie.key"
 echo saved > "$HOME/$private/gallery-sessions/session.json"
 cp -R "$HOME" "$work/before"
 
-"$gallery/Deploy/deploy-gallery.sh" --dry-run "$work/GalleryCGI" > "$work/preview"
+./deploy.command --dry-run "$work/GalleryCGI" <<<y > "$work/preview"
 grep -q 'gallery.js' "$work/preview"
-cd "$bundle"
-./deploy.sh --dry-run > "$work/preview"
-grep -q 'gallery.js' "$work/preview"
+for asset in .htaccess base.css browser-runtime.js gallery.css gallery.cgi sample.png; do
+    test -s "$bundle/$public/$asset"
+done
+test -x "$bundle/$public/gallery.cgi"
+for launcher in "$bundle"/*.sh "$bundle"/*.command; do test ! -e "$launcher"; done
+touch "$bundle/$public/gallery.js"
+./deploy.command "$work/GalleryCGI" <<<no > "$work/cancelled"
+grep -q 'gallery.js' "$work/cancelled"
+test ! -e "$bundle/$public/gallery.js"
+./deploy.command "$work/GalleryCGI" </dev/null > "$work/eof"
+grep -q 'gallery.js' "$work/eof"
 test ! -e "$work/smoked"
 diff -r "$work/before" "$HOME"
-mv "$public/base.css" "$work/base.css"
-if ./deploy.sh; then echo 'Incomplete bundle accepted' >&2; exit 1; fi
-mv "$work/base.css" "$public/base.css"
+
+mv Sources/ServerBackend/base.css "$work/base.css"
+if ./deploy.command "$work/GalleryCGI" <<<y; then echo 'Missing source accepted' >&2; exit 1; fi
+mv "$work/base.css" Sources/ServerBackend/base.css
 mv "$HOME/$public" "$work/elsewhere"
 ln -s "$work/elsewhere" "$HOME/$public"
-if ./deploy.sh; then echo 'Symlinked target accepted' >&2; exit 1; fi
+if ./deploy.command "$work/GalleryCGI" <<<y; then echo 'Symlinked target accepted' >&2; exit 1; fi
 rm "$HOME/$public"
 mv "$work/elsewhere" "$HOME/$public"
 diff -r "$work/before" "$HOME"
 touch "$work/fail"
-if ./deploy.sh; then echo 'Bad CGI accepted' >&2; exit 1; fi
+if ./deploy.command "$work/GalleryCGI" <<<yes; then echo 'Bad CGI accepted' >&2; exit 1; fi
 test -f "$work/smoked"
 diff -r "$work/before" "$HOME"
 
-rm "$work/fail"
-touch "$public/.DS_Store"
-./deploy.sh
-rm "$public/.DS_Store"
-diff -r "$public" "$HOME/$public"
+rm "$work/fail" "$work/previewed" "$work/smoked"
+touch "$bundle/$public/.DS_Store"
+
+# Exercise the default Finder launch with a simulated Mac installer and
+# compiler. All downloads, installations and builds stay inside this fixture.
+cat > "$work/bin/mac-tool" <<'EOF'
+#!/bin/bash
+set -eu
+case ${0##*/} in
+    uname) echo Darwin ;;
+    xcrun|git) exit 0 ;;
+    curl)
+        while [ "$1" != --output ]; do shift; done
+        echo package > "$2" ;;
+    pkgutil)
+        test -s "$2"
+        echo "Developer ID Installer: ${SIGNER:-Swift Open Source} (V9AUD2URP3)" ;;
+    installer)
+        test "$3 $4" = "-target CurrentUserHomeDirectory"
+        bin="$HOME/Library/Developer/Toolchains/swift-6.2.4-RELEASE.xctoolchain/usr/bin"
+        mkdir -p "$bin"
+        cp "$TMPDIR/bin/mac-tool" "$bin/swift"
+        echo installed >> "$TMPDIR/setup" ;;
+    swift)
+        case "$1 $2" in
+            "sdk list") if [ -f "$TMPDIR/sdk" ]; then cat "$TMPDIR/sdk"; fi ;;
+            "sdk install")
+                test "$4" = --checksum && test "${#5}" = 64
+                echo swift-6.2.4-RELEASE_static-linux-0.1.0 > "$TMPDIR/sdk"
+                echo sdk >> "$TMPDIR/setup" ;;
+            "package "*) test "${!#}" = resolve ;;
+            "build "*)
+                if [ "${!#}" = --show-bin-path ]; then
+                    echo "$TMPDIR/product"
+                else
+                    test -f "$TMPDIR/sdk"
+                    mkdir -p "$TMPDIR/product"
+                    cp "$TMPDIR/GalleryCGI" "$TMPDIR/product/"
+                fi ;;
+            *) exit 2 ;;
+        esac ;;
+esac
+EOF
+chmod +x "$work/bin/mac-tool"
+for tool in uname xcrun git curl pkgutil installer; do ln -s mac-tool "$work/bin/$tool"; done
+cd "$work"
+if SIGNER=unknown "$repo/deploy.command" <<<y; then echo 'Bad signature accepted' >&2; exit 1; fi
+test ! -e "$work/setup"
+test ! -e "$work/previewed"
+"$repo/deploy.command" <<<y
+test -f "$work/smoked"
+"$repo/deploy.command" <<<n > "$work/repeat"
+test "$(cat "$work/setup")" = $'installed\nsdk'
+test ! -e "$HOME/$public/.DS_Store"
+diff -r "$bundle/$public" "$HOME/$public"
 test -x "$HOME/$public/gallery.cgi"
 test -x "$HOME/$private/GalleryCGI"
 CHECK_WRAPPER=1 REQUEST_METHOD=GET "$HOME/$public/gallery.cgi"

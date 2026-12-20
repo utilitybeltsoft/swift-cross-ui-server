@@ -4,6 +4,16 @@ This package contains the six-pane [live gallery](https://utilitybelt.software/a
 Its views and assets are in [Sources/GalleryDemo](Sources/GalleryDemo).
 It uses the reusable libraries from the repository root.
 
+## Deploy this gallery on the shared Linux host
+
+Double-click **deploy.command** in the `phoenix-approach` folder in Finder.
+It installs any missing Swift build tools, builds the gallery, and previews
+the server changes. The first run may download about 2 GB.
+
+Review the lines marked `*deleting`. Type **y** and press Return to publish,
+or press Return alone to cancel. Cleanup applies only to the public demo
+folder. Your saved sessions and signing key stay private.
+
 ## Run locally
 
 The gallery uses Swift tools 6.2 and has been tested on macOS with Swift
@@ -49,38 +59,3 @@ limits for the gallery, set `maximumSnapshotBytes` and `maximumStorageBytes`
 in [GallerySession.open](Sources/GalleryDemo/GallerySession.swift) before
 building. Deploy the matching browser script with the executable to show
 visitors a specific message when a save exceeds either limit.
-
-## Deploy this gallery on the shared Linux host
-
-Open Terminal, type `cd ` with a space after it, drag the
-`phoenix-approach` folder into the window and press Return.
-Run each step only after the previous one succeeds.
-
-### 1. Set up your Mac once
-
-```sh
-./Examples/Gallery/Deploy/setup-mac.sh
-```
-
-This downloads about 2 GB and installs Swift 6.2.4 and the matching Linux
-build tools for your Mac account. If prompted for Apple’s developer tools,
-run `xcode-select --install`, click **Install**, then repeat step 1.
-
-### 2. Build and preview the changes
-
-```sh
-./Examples/Gallery/Deploy/deploy-gallery.sh --dry-run
-```
-
-This creates `Deploy/Gallery/` and shows what would change on the server.
-Review the `*deleting` lines. An old `gallery.js` is expected there.
-
-### 3. Update the server
-
-```sh
-./Deploy/Gallery/deploy.sh
-```
-
-This uploads the build you previewed. It removes obsolete files and folders
-only from `~/html/apps/swiftcrossui/web-phoenix-demo/`. Saved sessions
-and the signing key stay in the private directory.

@@ -4,6 +4,9 @@ This repository contains a reusable SwiftCrossUI HTML backend and a separate
 [gallery demo](Examples/Gallery/README.md). If you use an unversioned
 checkout, see [Migrating to 0.1.0](#migrating-to-010).
 
+To update the live gallery from a Mac, double-click **deploy.command** in
+this folder and confirm the preview.
+
 > **Using `BrowserSession`?** Keep values that must survive a click in the
 > session's `Codable` state. `BrowserSession` builds a fresh view for the event
 > response, so a counter stored in view-local `@State` will show its initial
