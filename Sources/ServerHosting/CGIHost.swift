@@ -19,6 +19,10 @@ public enum CGIHost {
             respond("429 Too Many Requests", retryAfter: 60, body: "Too many new sessions from this network. Try again later.")
         } catch BrowserSessionError.capacityReached {
             respond("503 Service Unavailable", body: "Session storage is full. Try again later.")
+        } catch BrowserSessionError.snapshotTooLarge {
+            respond("413 Payload Too Large", body: "This change is too large to save. Try a smaller change.")
+        } catch BrowserSessionError.storageLimitReached {
+            respond("507 Insufficient Storage", body: "Session storage is full. Try again later.")
         } catch {
             FileHandle.standardError.write(Data("SwiftCrossUI CGI error: \(error)\n".utf8))
             respond("500 Internal Server Error", body: "The application could not start.")

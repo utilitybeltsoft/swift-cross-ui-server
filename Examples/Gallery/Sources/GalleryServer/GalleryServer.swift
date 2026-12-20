@@ -69,6 +69,10 @@ struct GalleryServer {
                 return response
             } catch BrowserSessionError.capacityReached {
                 return htmlResponse("Session storage is full. Try again later.", status: .serviceUnavailable)
+            } catch BrowserSessionError.snapshotTooLarge {
+                return htmlResponse("This change is too large to save. Try a smaller change.", status: .payloadTooLarge)
+            } catch BrowserSessionError.storageLimitReached {
+                return htmlResponse("Session storage is full. Try again later.", status: .insufficientStorage)
             }
         }
 

@@ -14,6 +14,11 @@ struct SessionLock {
     let file: URL
     let offset: Int64
 
+    init(storageIn directory: URL) {
+        file = directory.appendingPathComponent("lock-storage")
+        offset = 0
+    }
+
     init(directory: URL, session: UUID? = nil) {
         guard let session else {
             file = directory.appendingPathComponent("lock-admission")
@@ -29,14 +34,20 @@ struct SessionLock {
         offset = digest.prefix(7).reduce(0) { ($0 << 8) | Int64($1) }
     }
 
-    // POSIX locks belong to the process. Keep the whole critical section on
-    // one actor without suspending or opening the same lock file again.
+    // Closing any descriptor for a file releases all this process's POSIX
+    // locks on it. A quota sweep can probe an expired session in the same
+    // file as the writer. Reuse its descriptor until the outer lock exits.
+    @MainActor private static var held: [String: (descriptor: Int32, offsets: Set<Int64>)] = [:]
+
     @MainActor
     func withLock<Result>(waiting: Bool, _ action: () throws -> Result) throws -> Result {
         #if canImport(Darwin) || canImport(Musl) || canImport(Glibc)
-        let descriptor = open(file.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let path = file.path
+        let outer = Self.held[path]
+        guard outer?.offsets.contains(offset) != true else { throw Busy() }
+        let descriptor = outer?.descriptor ?? open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        defer { close(descriptor) }
+        defer { if outer == nil { close(descriptor) } }
         var region = flock()
         region.l_type = Int16(F_WRLCK)
         region.l_whence = Int16(SEEK_SET)
@@ -47,6 +58,14 @@ struct SessionLock {
             if code == EINTR { continue }
             if !waiting && (code == EACCES || code == EAGAIN) { throw Busy() }
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        Self.held[path] = (descriptor, (outer?.offsets ?? []).union([offset]))
+        defer {
+            Self.held[path] = outer
+            if outer != nil {
+                region.l_type = Int16(F_UNLCK)
+                _ = fcntl(descriptor, F_SETLK, &region)
+            }
         }
         return try action()
         #else

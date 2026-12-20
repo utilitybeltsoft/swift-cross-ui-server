@@ -105,6 +105,69 @@ func waitingForOneSessionLetsOtherSessionsUseTheMainActor() async throws {
 
 @MainActor
 @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/python3")))
+func waitingForStorageDoesNotRepeatAnActionOrBlockReads() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var actions = 0
+    let session = try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+        initialState: { 0 }
+    ) { count in
+        Button("Count: \(count.wrappedValue)") {
+            actions += 1
+            count.wrappedValue += 1
+        }
+    }
+    let page = try session.document(for: first)
+    let attribute = try #require(page.range(of: "data-action=\""))
+    let action = String(page[attribute.upperBound...].prefix { $0 != "\"" })
+    let click = BrowserEvent(action: action, event: "click", value: "", revision: 0, dark: false)
+    try await withExternalLock(SessionLock(storageIn: directory)) {
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let blocked = Task { @MainActor in
+            signal.finish()
+            return try await session.send(click, session: first)
+        }
+        for await _ in started {}
+        defer { blocked.cancel() }
+        #expect(actions == 0)
+        let otherPage = try session.document(for: second)
+        #expect(otherPage.contains("Count: 0"))
+        blocked.cancel()
+        await #expect(throws: CancellationError.self) { try await blocked.value }
+    }
+    _ = try await session.send(click, session: first)
+    #expect(actions == 1)
+}
+
+@MainActor
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/python3")))
+func probingAnotherBytePreservesTheWritersLock() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let writer = SessionLock(directory: directory, session: first)
+    let other = SessionLock(directory: directory, session: second)
+    try writer.withLock(waiting: false) {
+        try other.withLock(waiting: false) {}
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        probe.arguments = ["-c", """
+            import fcntl, sys
+            with open(sys.argv[1], 'a+b') as file:
+                try:
+                    fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, int(sys.argv[2]))
+                except BlockingIOError:
+                    sys.exit(0)
+                sys.exit(1)
+            """, writer.file.path, String(writer.offset)]
+        try probe.run()
+        probe.waitUntilExit()
+        #expect(probe.terminationStatus == 0)
+    }
+}
+
+@MainActor
+@Test(.enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/python3")))
 func cleanupReservesTheSlotOfABusyExpiredSession() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

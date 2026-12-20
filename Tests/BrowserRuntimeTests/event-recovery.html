@@ -37,6 +37,8 @@
         }
         if (revision >= 4 && message.event === "input") {
             if (message.value === "invalid") return new Response(null, { status: 400 });
+            if (message.value === "oversized") return new Response(null, { status: 413 });
+            if (message.value === "full") return new Response(null, { status: 507 });
             saved = message.value;
             revision++;
             return new Response(fragment());
@@ -135,8 +137,18 @@
             await waitFor(() => field.value === saved, "rejected edit to reset");
             check(requests.length === 2 && requests[1].event === "resync", "Retried a permanent rejection");
 
-            limited = true;
             const status = document.querySelector("[data-browser-status]");
+            for (const [value, notice] of [["oversized", "too large to save"], ["full", "storage is full"]]) {
+                requests.length = 0;
+                field.value = value;
+                field.dispatchEvent(new Event("input", { bubbles: true }));
+                await waitFor(() => status.textContent.includes(notice), "storage limit notice");
+                check(requests.length === 2 && requests[0].event === "input" && requests[1].event === "resync"
+                    && requests[1].value === "" && field.value === saved && !page.inert,
+                    "Retried a rejected edit or failed to restore the saved field");
+            }
+
+            limited = true;
             requests.length = 0;
             button.click();
             await waitFor(() => status.textContent.includes("Too many new sessions"), "session limit notice");

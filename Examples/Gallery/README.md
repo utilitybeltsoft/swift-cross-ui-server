@@ -43,6 +43,13 @@ last successful edit. The local Vapor server also removes its temporary
 session directory on graceful shutdown. The CGI host keeps its session
 directory across requests and deployments.
 
+Both hosts use the default [snapshot limits](../../README.md#snapshot-storage)
+of 1 MiB per session and 64 MiB across all saved sessions. To change these
+limits for the gallery, set `maximumSnapshotBytes` and `maximumStorageBytes`
+in [GallerySession.open](Sources/GalleryDemo/GallerySession.swift) before
+building. Deploy the matching browser script with the executable to show
+visitors a specific message when a save exceeds either limit.
+
 ## Deploy this gallery on the shared Linux host
 
 For general build and hosting choices, see

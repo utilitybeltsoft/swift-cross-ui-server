@@ -73,6 +73,17 @@
             check(!feedback.textContent, "Failure notice persisted after a new successful action");
         }
 
+        for (const [status, notice] of [[413, "too large to save"], [507, "storage is full"]]) {
+            requests.length = 0;
+            const before = revision;
+            failNext = () => new Response(null, { status });
+            edit("unsaved");
+            button.click();
+            await waitForRevision(before + 1);
+            check(requests.length === 2 && requests[0].event === "input" && requests[1].event === "click"
+                && feedback.textContent.includes(notice) && !page.inert, "Lost a storage limit notice or queued action");
+        }
+
         // The first click committed but its reply was lost. The next event
         // discovers the conflict, so later events must not run on the new page.
         requests.length = 0;

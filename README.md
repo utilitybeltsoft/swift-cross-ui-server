@@ -217,14 +217,17 @@ at capacity. The following limits are configurable in its initializer.
 | `maximumSessions` | 1,000 snapshots per directory | HTTP 503 |
 | `maximumSessionsPerClient` | 10% of the slots per address, rounded down with a minimum of one | HTTP 429 |
 | `maximumNewSessionsPerMinute` | 10 new sessions per address in the past 60 seconds | HTTP 429 |
+| `maximumSnapshotBytes` | 1 MiB per encoded snapshot | HTTP 413 |
+| `maximumStorageBytes` | 64 MiB of snapshots per directory | HTTP 507 |
 
-Both hosts check limits before running the action. Existing sessions can
-still save, even after an address change. The private `session-admissions`
-file holds a shared count. Up to 256 numbered files group creation times
+Both hosts check session counts and rates before running the action.
+Existing sessions can still save after an address change, subject to the
+[byte limits](#snapshot-storage). The private `session-admissions` file
+holds a shared count. Up to 256 numbered files group creation times
 by a keyed hash of the client address. A typical first save reads the count
 and one group. A client at its limit gets an expiry check on its own
-snapshots. Sessions created without an address count toward the directory
-limit only.
+snapshots. Sessions created without an address still count toward
+the directory and storage limits.
 
 All processes should use the same version and share the entire session
 directory. On upgrade, the first scan imports the previous client records.
@@ -240,9 +243,49 @@ from a trusted proxy. Ignore forwarding headers supplied directly by visitors.
 Many different addresses can still fill the directory.
 
 [Custom HTTP hosts](#custom-http-hosts) should pass the trusted peer address
-to `forClient(at:)`. Without an address only the directory limit applies.
-Map `clientLimitReached` to HTTP 429 with `Retry-After: 60` and
-`capacityReached` to HTTP 503.
+to `forClient(at:)`. Without an address the per-client checks are skipped.
+Map `clientLimitReached` to HTTP 429 with `Retry-After: 60`,
+`capacityReached` to HTTP 503, `snapshotTooLarge` to HTTP 413 and
+`storageLimitReached` to HTTP 507.
+
+### Snapshot storage
+
+Every save checks the UTF-8 byte count of the complete JSON snapshot,
+including the revision and request ID. Both byte limits must be positive.
+For example, to set a 256 KiB limit per snapshot and a 32 MiB total budget,
+pass both limits to the session initializer.
+
+```swift
+let session = try BrowserSession(
+    directory: directory, eventPath: "/events", title: "Notes",
+    maximumSnapshotBytes: 256 * 1_024,
+    maximumStorageBytes: 32 * 1_024 * 1_024,
+    initialState: { "" }
+) { text in
+    TextEditor(text: text)
+}
+```
+
+A replacement only needs room for its increase in size. At the total limit,
+same-size or smaller saves can still succeed within the per-snapshot limit.
+The shared `session-storage` file records reserved bytes. The server counts
+existing snapshots when this file is missing or malformed and rechecks
+actual usage, including expired files it can reclaim, before refusing growth.
+Use the same limits and server version for all processes sharing a directory.
+If restoring snapshots from backup, stop writers and remove the cached
+`session-storage` and `session-admissions` totals so the next saves recount
+the restored files.
+
+The action runs before the server can measure the new state. If a save
+exceeds either limit, the previous snapshot and revision remain intact.
+The browser asks `BrowserSession` for the saved state and reports the
+error without replaying the action. The server cannot undo external
+work the handler already performed.
+
+Leave room in the hosting account for the signing key, locks, admission
+records, filesystem overhead and a temporary copy during atomic replacement.
+These are outside the snapshot budget. Lowering a limit keeps existing
+snapshots readable and does not automatically delete active sessions.
 
 ## Migrating to 0.1.0
 

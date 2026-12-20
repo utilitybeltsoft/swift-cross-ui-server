@@ -11,6 +11,10 @@ public enum BrowserResult: Sendable {
 public enum BrowserSessionError: Error {
     case capacityReached
     case clientLimitReached
+    /// The encoded replacement exceeds the per-session byte limit.
+    case snapshotTooLarge
+    /// Growing this snapshot would exceed the directory's snapshot budget.
+    case storageLimitReached
 }
 
 /// A session store for CGI or a custom HTTP host. The host verifies the
@@ -54,6 +58,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     private let maximumSessions: Int
     private let maximumSessionsPerClient: Int
     private let maximumNewSessionsPerMinute: Int
+    private let storage: SessionStorage
     private var clientAddress: String?
     private let eventPath: String
     private let title: String
@@ -85,7 +90,9 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     /// Missing, expired, or undecodable snapshots start from `initialState`.
     /// The next accepted event saves the new state.
     /// Use a private directory outside the web root. It holds the signing key
-    /// and up to `maximumSessions` snapshots. Existing sessions stay writable at capacity.
+    /// and up to `maximumSessions` snapshots. The byte limits apply to the
+    /// complete encoded JSON, by default 1 MiB per session and 64 MiB in total.
+    /// An over-budget save leaves the previous snapshot and revision intact.
     /// When the host supplies a client address, it can create up to 10 new
     /// sessions per minute and hold 10% of the slots (at least one) by default.
     public init(
@@ -97,18 +104,23 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
         maximumSessions: Int = 1_000,
         maximumSessionsPerClient: Int? = nil,
         maximumNewSessionsPerMinute: Int = 10,
+        maximumSnapshotBytes: Int = 1_024 * 1_024,
+        maximumStorageBytes: Int = 64 * 1_024 * 1_024,
         initialState: @escaping () -> State,
         scope: @escaping (State) -> String = { _ in "" },
         content: @escaping (Binding<State>) -> Content
     ) throws {
         let perClient = maximumSessionsPerClient ?? max(1, maximumSessions / 10)
-        guard maximumSessions > 0, perClient > 0, maximumNewSessionsPerMinute > 0 else {
+        guard maximumSessions > 0, perClient > 0, maximumNewSessionsPerMinute > 0,
+            maximumSnapshotBytes > 0, maximumStorageBytes > 0 else {
             throw POSIXError(.EINVAL)
         }
         self.directory = directory
         self.maximumSessions = maximumSessions
         self.maximumSessionsPerClient = perClient
         self.maximumNewSessionsPerMinute = maximumNewSessionsPerMinute
+        self.storage = SessionStorage(directory: directory, maximumSnapshotBytes: maximumSnapshotBytes,
+            maximumStorageBytes: maximumStorageBytes)
         self.eventPath = eventPath
         self.title = title
         self.heading = heading ?? title
@@ -190,7 +202,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             try lock.withLock(waiting: waiting) {
                 let fresh = stateFile(id)
                 guard let snapshot = try read(fresh) else { return nil }
-                return try apply(event, to: snapshot, at: fresh)
+                return try apply(event, to: snapshot, at: fresh, waiting: waiting)
             }
         }
         if let result = try updateExisting() {
@@ -198,8 +210,8 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             return result
         }
 
-        // Only a first save needs admission. Never sweep while holding a session
-        // lock: closing another descriptor for the same file releases POSIX locks.
+        // Only a first save needs admission. Release the individual lock
+        // before taking the admission lock to keep the lock order consistent.
         return try SessionLock(directory: directory).withLock(waiting: waiting) {
             let exists = FileManager.default.fileExists(atPath: file.path)
             if exists, let result = try updateExisting() { return result }
@@ -209,12 +221,13 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             try records.admit(id, client: client, maximum: maximumSessionsPerClient,
                 perMinute: maximumNewSessionsPerMinute) { try keepSession($0, file: stateFile($0)) }
             return try lock.withLock(waiting: waiting) {
-                try apply(event, to: Snapshot(state: initialState()), at: stateFile(id), admissions: records)
+                try apply(event, to: Snapshot(state: initialState()), at: stateFile(id),
+                    waiting: waiting, admissions: records)
             }
         }
     }
 
-    private func apply(_ event: BrowserEvent, to snapshot: Snapshot, at file: URL,
+    private func apply(_ event: BrowserEvent, to snapshot: Snapshot, at file: URL, waiting: Bool,
         admissions: SessionAdmissions? = nil
     ) throws -> BrowserResult {
         guard snapshot.revision == event.revision else {
@@ -224,12 +237,25 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
         let state = RequestState(snapshot.state)
         let view = makeView(state, dark: event.dark)
         _ = view.render()
-        guard dispatch(event, to: view) else { return .invalid }
-        let next = Snapshot(revision: snapshot.revision + 1, state: state.value, lastRequestID: event.requestID)
-        let encoded = try JSONEncoder().encode(next)
-        // Reserve capacity only for an accepted event, before publishing its snapshot.
-        try admissions?.save()
-        try encoded.write(to: file, options: .atomic)
+        func update() throws -> Snapshot? {
+            guard dispatch(event, to: view) else { return nil }
+            let next = Snapshot(revision: snapshot.revision + 1, state: state.value, lastRequestID: event.requestID)
+            let encoded = try JSONEncoder().encode(next)
+            func publish() throws {
+                try storage.save(encoded, to: file, admissions: admissions) { try scanSnapshots().bytes }
+            }
+            if waiting {
+                // CGI processes can run independent actions concurrently.
+                try storage.lock.withLock(waiting: true, publish)
+            } else {
+                try publish()
+            }
+            return next
+        }
+        // An async caller retries lock contention. Acquire the lock before
+        // dispatch so a retry can never repeat the user's action.
+        let updated = try waiting ? update() : storage.lock.withLock(waiting: false, update)
+        guard let next = updated else { return .invalid }
         return .fragment(render(next, dark: event.dark))
     }
 
@@ -310,15 +336,29 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     }
 
     private func pruneSessions() throws -> Set<String> {
+        try scanSnapshots().live
+    }
+
+    private func scanSnapshots() throws -> (live: Set<String>, bytes: Int) {
         let files = try FileManager.default.contentsOfDirectory(at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey])
+            includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
         var live = Set<String>()
+        var bytes = 0
         for file in files where file.pathExtension == "json" {
-            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
-                try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-            else { continue }
-            if try keepSession(id, file: file) { live.insert(id.uuidString) }
+            guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { continue }
+            let metadata: URLResourceValues
+            do {
+                metadata = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            } catch CocoaError.fileReadNoSuchFile {
+                // Admission and storage sweeps can remove expired files concurrently.
+                continue
+            }
+            guard metadata.isRegularFile == true, try keepSession(id, file: file) else { continue }
+            guard let size = metadata.fileSize, size >= 0, bytes <= Int.max - size
+            else { throw POSIXError(.EOVERFLOW) }
+            bytes += size
+            live.insert(id.uuidString)
         }
-        return live
+        return (live, bytes)
     }
 }

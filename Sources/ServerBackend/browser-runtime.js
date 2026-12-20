@@ -69,7 +69,14 @@ async function postEvent(endpoint, payload) {
     }
 }
 
+const storageNotices = {
+    413: "This change is too large to save. Try a smaller change.",
+    507: "Session storage is full. Try again later."
+};
+
 function transient(error) {
+    // Retrying the same edit cannot free storage or shrink the snapshot.
+    if (storageNotices[error.status]) return false;
     return !error.status || error.status === 408 || error.status === 429 || error.status >= 500;
 }
 
@@ -114,7 +121,7 @@ async function deliver(endpoint, payload, supportsResync) {
             if (error.stale) throw error;
             return { notice: refresh ? "Could not update the color scheme."
                 : error.status === 400 ? "The server rejected a change. Check your input."
-                : "Could not confirm an update. Check your changes." };
+                : storageNotices[error.status] ?? "Could not confirm an update. Check your changes." };
         }
         failure = error;
     } finally {
@@ -145,7 +152,7 @@ async function deliver(endpoint, payload, supportsResync) {
                 const notice = failure.status === 429 ? limited
                     : failure.status === 503 ? "The server is busy. Try again later."
                     : failure.status === 400 ? "The server rejected the change. Check your input and try again."
-                    : "Could not confirm the action. Check the refreshed page before trying again.";
+                    : storageNotices[failure.status] ?? "Could not confirm the action. Check the refreshed page before trying again.";
                 return { ...current, notice };
             }
         } catch (error) {
