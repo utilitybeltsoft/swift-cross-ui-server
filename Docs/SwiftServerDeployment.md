@@ -51,11 +51,8 @@ browser events. The optional `ServerHosting` product includes file-backed
 sessions and a CGI adapter. Its file-locking implementation is verified
 on macOS and Linux. To use another storage mechanism, implement
 `BrowserSessionHandling` and connect it to CGI or to your own HTTP server.
-The [custom session handler guide](../README.md#custom-session-handlers)
-covers the signing key, event methods and HTTP host changes.
-
-See the [gallery package](../Examples/Gallery/README.md) for the executable
-entry points and the gallery's deployment instructions.
+Share a private signing key across requests and verify the session cookie
+before handling each event.
 
 ## Gallery build details
 

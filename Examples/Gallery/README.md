@@ -11,9 +11,9 @@ The script builds the gallery in **Deploy/Gallery/** and stops. It never
 connects to a deployment server. The first run may download about 2 GB of
 Swift build tools.
 
-Each build removes stale files from that local output folder. To update a
-Linux host, copy the private executable and the public files to their
-[two destinations](../../Docs/SwiftServerDeployment.md#upload-the-gallery).
+Each build replaces the local output. The private executable is in
+`swiftcrossui-phoenix-demo/`. The public files, including `.htaccess`, are in
+`html/apps/swiftcrossui/web-phoenix-demo/`.
 
 ## Run locally
 
@@ -30,8 +30,9 @@ Open [the local gallery](http://127.0.0.1:8781/). Run
 to check gallery interactions, session isolation, and stale requests.
 
 Both hosts allow up to 128 KiB for `input` and `submit` events and 8,192
-bytes for other events, including JSON metadata. Individual controls also
-enforce their [text limits](../../README.md#text-length). After the debug build, run
+bytes for other events, including JSON metadata. The default text limits are
+4,096 UTF-16 code units for `TextField` and 10,000 for `TextEditor`.
+After the debug build, run
 `bash IntegrationTests/event-limits.sh` to check CGI and both fixed-length
 and chunked Vapor requests. The test uses curl and a private Unix socket.
 
@@ -54,9 +55,8 @@ last successful edit. The local Vapor server also removes its temporary
 session directory on graceful shutdown. The CGI host keeps its session
 directory across requests and deployments.
 
-Both hosts use the default [snapshot limits](../../README.md#snapshot-storage)
-of 1 MiB per session and 64 MiB across all saved sessions. To change these
-limits for the gallery, set `maximumSnapshotBytes` and `maximumStorageBytes`
+Both hosts allow 1 MiB per session and 64 MiB across all saved sessions.
+To change these limits, set `maximumSnapshotBytes` and `maximumStorageBytes`
 in [GallerySession.open](Sources/GalleryDemo/GallerySession.swift) before
 building. Deploy the matching browser script with the executable to show
 visitors a specific message when a save exceeds either limit.
