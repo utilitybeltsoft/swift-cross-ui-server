@@ -209,8 +209,8 @@ limit until they expire 24 hours after the last successful edit.
 
 A session takes a slot on its first successful save. Page loads, read-only
 requests and updates to existing sessions don't take additional slots.
-`BrowserSession` removes expired snapshots before admitting a new session.
-The following limits are configurable in its initializer.
+`BrowserSession` checks for expired snapshots before refusing a new session
+at capacity. The following limits are configurable in its initializer.
 
 | Setting | Default | Response when full |
 | --- | --- | --- |
@@ -220,9 +220,18 @@ The following limits are configurable in its initializer.
 
 Both hosts check limits before running the action. Existing sessions can
 still save, even after an address change. The private `session-admissions`
-file tracks creation times and keyed hashes of client addresses across
-processes. Snapshots created before upgrading count toward the directory
+file holds a shared count. Up to 256 numbered files group creation times
+by a keyed hash of the client address. A typical first save reads the count
+and one group. A client at its limit gets an expiry check on its own
+snapshots. Sessions created without an address count toward the directory
 limit only.
+
+All processes should use the same version and share the entire session
+directory. On upgrade, the first scan imports the previous client records.
+After five minutes, the next admission or periodic cleanup refreshes the
+count. A missing or malformed count, reuse of an expired ID, or an admission
+attempt at the directory limit also triggers a scan. These scans hold the
+admission lock and take longer with more snapshots.
 
 `CGIHost` uses `REMOTE_ADDR` and the Vapor gallery uses the socket's remote
 address. Visitors sharing an address share both per-address limits. If you

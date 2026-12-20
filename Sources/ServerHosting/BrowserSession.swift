@@ -186,33 +186,30 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             return snapshot.revision == event.revision || acknowledged ? .fragment(html) : .stale(html)
         }
 
-        let result = try lock.withLock(waiting: waiting) { () -> BrowserResult? in
-            guard let snapshot = try read(file) else { return nil }
-            return try apply(event, to: snapshot, at: file)
+        func updateExisting() throws -> BrowserResult? {
+            try lock.withLock(waiting: waiting) {
+                let fresh = stateFile(id)
+                guard let snapshot = try read(fresh) else { return nil }
+                return try apply(event, to: snapshot, at: fresh)
+            }
         }
-        if let result {
+        if let result = try updateExisting() {
             cleanUpOccasionally()
             return result
         }
 
-        // Release the session lock before admission, which may prune other sessions.
+        // Only a first save needs admission. Never sweep while holding a session
+        // lock: closing another descriptor for the same file releases POSIX locks.
         return try SessionLock(directory: directory).withLock(waiting: waiting) {
-            let live = try pruneSessions()
-            let fresh = stateFile(id)
+            let exists = FileManager.default.fileExists(atPath: file.path)
+            if exists, let result = try updateExisting() { return result }
+            var records = try SessionAdmissions(directory: directory, maximumSessions: maximumSessions,
+                replacingExpired: exists, sweep: pruneSessions)
+            let client = clientAddress.flatMap { $0.isEmpty ? nil : cookieSigner.admissionTag(for: $0) }
+            try records.admit(id, client: client, maximum: maximumSessionsPerClient,
+                perMinute: maximumNewSessionsPerMinute) { try keepSession($0, file: stateFile($0)) }
             return try lock.withLock(waiting: waiting) {
-                // Another request may have created this session in the meantime.
-                if let existing = try read(fresh) {
-                    return try apply(event, to: existing, at: fresh)
-                }
-                guard live.count < maximumSessions else { throw BrowserSessionError.capacityReached }
-                var admissions: SessionAdmissions?
-                if let clientAddress, !clientAddress.isEmpty {
-                    var records = try SessionAdmissions(directory: directory, live: live)
-                    try records.admit(id, client: cookieSigner.admissionTag(for: clientAddress),
-                        maximum: maximumSessionsPerClient, perMinute: maximumNewSessionsPerMinute)
-                    admissions = records
-                }
-                return try apply(event, to: Snapshot(state: initialState()), at: fresh, admissions: admissions)
+                try apply(event, to: Snapshot(state: initialState()), at: stateFile(id), admissions: records)
             }
         }
     }
@@ -230,7 +227,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
         guard dispatch(event, to: view) else { return .invalid }
         let next = Snapshot(revision: snapshot.revision + 1, state: state.value, lastRequestID: event.requestID)
         let encoded = try JSONEncoder().encode(next)
-        // A failed snapshot write leaves no live ID, so the next admission drops its entry.
+        // Reserve capacity only for an accepted event, before publishing its snapshot.
         try admissions?.save()
         try encoded.write(to: file, options: .atomic)
         return .fragment(render(next, dark: event.dark))
@@ -288,7 +285,28 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     private func cleanUpOccasionally() {
         guard Int.random(in: 0..<64) == 0 else { return }
-        _ = try? SessionLock(directory: directory).withLock(waiting: false) { try pruneSessions() }
+        _ = try? SessionLock(directory: directory).withLock(waiting: false) {
+            try SessionAdmissions(directory: directory, sweep: pruneSessions)
+        }
+    }
+
+    private func keepSession(_ id: UUID, file: URL) throws -> Bool {
+        if try isCurrent(file) { return true }
+        do {
+            return try SessionLock(directory: directory, session: id).withLock(waiting: false) {
+                // Fetch a fresh modification date in case a writer renewed the snapshot.
+                let fresh = URL(fileURLWithPath: file.path)
+                if try isCurrent(fresh) { return true }
+                guard try fresh.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { return false }
+                try FileManager.default.removeItem(at: fresh)
+                return false
+            }
+        } catch is SessionLock.Busy {
+            return true
+        } catch CocoaError.fileReadNoSuchFile {
+            // A previous admission may have reserved a slot without writing its snapshot.
+            return false
+        }
     }
 
     private func pruneSessions() throws -> Set<String> {
@@ -299,23 +317,7 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
             guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
                 try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             else { continue }
-            if try isCurrent(file) {
-                live.insert(id.uuidString)
-                continue
-            }
-            do {
-                try SessionLock(directory: directory, session: id).withLock(waiting: false) {
-                    // Recreate the URL so Foundation fetches a fresh modification date.
-                    if try isCurrent(URL(fileURLWithPath: file.path)) {
-                        live.insert(id.uuidString)
-                    } else {
-                        try FileManager.default.removeItem(at: file)
-                    }
-                }
-            } catch is SessionLock.Busy {
-                // An active writer may renew this snapshot. Keep its slot until the next sweep.
-                live.insert(id.uuidString)
-            }
+            if try keepSession(id, file: file) { live.insert(id.uuidString) }
         }
         return live
     }

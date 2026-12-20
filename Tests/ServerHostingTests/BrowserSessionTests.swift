@@ -265,8 +265,9 @@ func passwordIsAvailableDuringSubmitAndClearedBeforeSaving(withButton: Bool) thr
     #expect(try session.document(for: ids[5]).contains("Count: 2"))
     let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
     #expect(files.filter { $0.hasSuffix(".json") }.count == 6)
-    let ledger = directory.appendingPathComponent("session-admissions")
-    #expect(try !String(contentsOf: ledger, encoding: .utf8).contains(address))
+    for name in files where name.hasPrefix("session-admissions") {
+        #expect(try !String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8).contains(address))
+    }
 }
 
 @MainActor
@@ -300,23 +301,58 @@ func passwordIsAvailableDuringSubmitAndClearedBeforeSaving(withButton: Bool) thr
         ofItemAtPath: file.path)
     _ = try session.send(click, session: UUID())
     #expect(!FileManager.default.fileExists(atPath: file.path))
-    let ledger = directory.appendingPathComponent("session-admissions")
-    #expect(try !String(contentsOf: ledger, encoding: .utf8).contains(id.uuidString))
+    let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    for name in files where name.hasPrefix("session-admissions") {
+        #expect(try !String(contentsOf: directory.appendingPathComponent(name), encoding: .utf8).contains(id.uuidString))
+    }
 }
 
 @Test func clientAdmissionUsesARollingMinute() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    var records = try SessionAdmissions(directory: directory, live: [])
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
     let client = Data([1])
     let start = Date(timeIntervalSince1970: 59)
-    try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start)
-    #expect(throws: BrowserSessionError.clientLimitReached) {
-        try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start.addingTimeInterval(59))
+    func admit(after seconds: TimeInterval) throws {
+        let now = start.addingTimeInterval(seconds)
+        var records = try SessionAdmissions(directory: directory, now: now) { [] }
+        try records.admit(UUID(), client: client, maximum: 2,
+            perMinute: 1, now: now, keep: { _ in true })
+        try records.save()
     }
-    try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start.addingTimeInterval(60))
-    #expect(throws: BrowserSessionError.clientLimitReached) {
-        try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start.addingTimeInterval(120))
+    try admit(after: 0)
+    #expect(throws: BrowserSessionError.clientLimitReached) { try admit(after: 59) }
+    try admit(after: 60)
+    #expect(throws: BrowserSessionError.clientLimitReached) { try admit(after: 120) }
+}
+
+@MainActor
+@Test func expiredAndMissingSnapshotsReleaseTheirClientSlots() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+        maximumSessions: 10, maximumSessionsPerClient: 1, initialState: { 0 }
+    ) { count in
+        Button("Count: \(count.wrappedValue)") { count.wrappedValue += 1 }
     }
+    let first = store.forClient(at: "192.0.2.1")
+    let second = store.forClient(at: "192.0.2.2")
+    let id = UUID()
+    let file = directory.appendingPathComponent(id.uuidString + ".json")
+    let action = try firstAction(in: store.document(for: id))
+    let click = BrowserEvent(action: action, event: "click", value: "", revision: 0, dark: false)
+    _ = try first.send(click, session: id)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90_000)],
+        ofItemAtPath: file.path)
+    // A returning cookie can start a new session at a different address.
+    _ = try second.send(click, session: id)
+    _ = try first.send(click, session: UUID())
+    #expect(throws: BrowserSessionError.clientLimitReached) { try second.send(click, session: UUID()) }
+
+    // Model a reservation whose snapshot write never completed.
+    try FileManager.default.removeItem(at: file)
+    _ = try second.send(click, session: UUID())
+    #expect(throws: BrowserSessionError.clientLimitReached) { try second.send(click, session: UUID()) }
 }
 
 @MainActor
