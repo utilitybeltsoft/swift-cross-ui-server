@@ -336,6 +336,8 @@ private struct CounterButton: View {
     var body: some View {
         Button("Count: \(useLocalState ? local : saved.wrappedValue)") {
             if useLocalState {
+                // Multiple writes to the same property should produce one warning.
+                local += 1
                 local += 1
             } else {
                 saved.wrappedValue += 1
@@ -354,10 +356,8 @@ func onlySessionBindingsSurviveAnEvent(useLocalState: Bool) throws {
     ) { saved in
         VStack { CounterButton(saved: saved, useLocalState: useLocalState) }
     }
-    #if DEBUG
     var warnings: [String] = []
     session.logWarning = { warnings.append($0) }
-    #endif
     let id = UUID()
     let action = try firstAction(in: session.document(for: id))
     for revision in 0..<3 {
@@ -368,8 +368,34 @@ func onlySessionBindingsSurviveAnEvent(useLocalState: Bool) throws {
         }
         #expect(html.contains("Count: \(useLocalState ? 0 : revision + 1)"))
     }
-    #if DEBUG
     #expect(warnings.count == (useLocalState ? 3 : 0))
     #expect(warnings.allSatisfy { $0.contains("@State CounterButton.local") && $0.contains("session binding") })
-    #endif
+}
+
+@MainActor
+@Test func frameworkStateInOnChangeDoesNotWarn() throws {
+    final class Model: SwiftCrossUI.ObservableObject, Equatable {
+        let didChange = SwiftCrossUI.Publisher()
+        static func == (lhs: Model, rhs: Model) -> Bool { lhs === rhs }
+    }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let model = Model()
+    var session = try BrowserSession(directory: directory, eventPath: "/events", title: "Observe",
+        initialState: { 0 }
+    ) { count in
+        Button("Count: \(count.wrappedValue)") {
+            // onChange's internal @State forwards the model's notification.
+            model.didChange.send()
+            count.wrappedValue += 1
+        }.onChange(of: model) {}
+    }
+    var warnings: [String] = []
+    session.logWarning = { warnings.append($0) }
+    let id = UUID()
+    let action = try firstAction(in: session.document(for: id))
+    let event = BrowserEvent(action: action, event: "click", value: "", revision: 0, dark: false)
+    _ = try session.send(event, session: id)
+    #expect(try session.document(for: id).contains("Count: 1"))
+    #expect(warnings.isEmpty)
 }

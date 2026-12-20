@@ -31,8 +31,8 @@ extension BrowserSessionHandling {
 /// - Important: Each event runs on a temporary view. The response is rendered
 ///   from a fresh view, so changes to view-local `@State` are lost even before
 ///   the next request. Store persistent values in the session state and pass
-///   bindings to child views with `@Binding`. Debug builds warn on standard
-///   error when an event updates local `@State`.
+///   bindings to child views with `@Binding`. Both debug and release builds
+///   warn on standard error when an event updates an app view's local `@State`.
 ///
 /// A file lock spans the read, action, and save across separate CGI processes.
 @MainActor
@@ -52,11 +52,9 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     private let content: (Binding<State>) -> Content
     private let lifetime: TimeInterval = 86_400
 
-    #if DEBUG
     var logWarning: (String) -> Void = { message in
         FileHandle.standardError.write(Data("BrowserSession warning: \(message)\n".utf8))
     }
-    #endif
 
     private struct Snapshot: Codable {
         var revision = 0
@@ -216,13 +214,11 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     }
 
     private func dispatch(_ event: BrowserEvent, to view: ServerView<Content>) -> Bool {
-        #if DEBUG
         let observations = view.observeLocalStateChanges { [logWarning] property in
             logWarning("This event updated @State \(property). The response uses a fresh view. "
                 + "Use the session binding to keep this change.")
         }
         defer { observations.forEach { $0.cancel() } }
-        #endif
         return view.dispatch(event.action, event: event.event, value: event.value)
     }
 

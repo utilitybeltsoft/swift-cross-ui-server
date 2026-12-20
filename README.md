@@ -58,9 +58,11 @@ let session = try BrowserSession(
 }
 ```
 
-In debug builds, `BrowserSession` warns on standard error when an event
-updates view-local `@State`. The warning identifies the view and property
-and omits the stored value.
+`BrowserSession` writes a warning to the server's standard error in both
+debug and release builds when an event updates an app view's local `@State`.
+It names the view and property once per event and omits the stored value.
+SwiftCrossUI's own internal state is excluded. To keep the change across
+requests, move the property into the session state and bind the view to it.
 
 ## Recovering interrupted events
 

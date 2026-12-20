@@ -51,14 +51,11 @@ public final class ServerView<Content: View> {
         return true
     }
 
-    #if DEBUG
     package func observeLocalStateChanges(_ report: @escaping (String) -> Void) -> [Cancellable] {
         LocalStateObserver(report: report).transform(node: root)
     }
-    #endif
 }
 
-#if DEBUG
 // Identify @State regardless of its value type, without observing other wrappers.
 private protocol LocalState: ObservableProperty {}
 extension SwiftCrossUI.State: LocalState {}
@@ -70,6 +67,9 @@ private struct LocalStateObserver: ErasedViewGraphNodeTransformer {
         var observations: [Cancellable] = []
         for (label, value) in Mirror(reflecting: node.view).children {
             guard let state = value as? any LocalState else { continue }
+            // SwiftCrossUI modifiers like onChange keep their own @State.
+            // Skip their properties, but still visit the app's child views.
+            guard !String(reflecting: V.self).hasPrefix("SwiftCrossUI.") else { break }
             let field = label.map { $0.hasPrefix("_") ? String($0.dropFirst()) : $0 } ?? "?"
             var reported = false
             observations.append(state.didChange.observe {
@@ -84,4 +84,3 @@ private struct LocalStateObserver: ErasedViewGraphNodeTransformer {
         return observations
     }
 }
-#endif
