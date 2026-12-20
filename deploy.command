@@ -33,7 +33,7 @@ prepare_mac() {
     local toolchain="$HOME/Library/Developer/Toolchains/$release.xctoolchain"
     local sdk="${release}_static-linux-0.1.0"
     local checksum=24bdf84495dd31a6de2eb679647c1982b747bfbfe1a2060c779d84dcecd902a4
-    local package="$work/$release-osx.pkg" signature installed
+    local package="$work/$release-osx.pkg" signature installed linker
 
     if ! xcrun --sdk macosx --show-sdk-path >/dev/null 2>&1; then
         xcode-select --install
@@ -55,7 +55,11 @@ prepare_mac() {
         rm -f -- "$package"
     fi
 
-    export PATH="$toolchain/usr/bin:$PATH"
+    # SwiftPM links package manifests and build tools on the Mac. Keep Swift's
+    # Linux tools first, then use the SDK's linker ahead of any other ld.
+    linker="$(xcrun --toolchain XcodeDefault --sdk macosx --find ld)"
+    test -x "$linker"
+    export PATH="$toolchain/usr/bin:${linker%/*}:$PATH"
     installed="$(swift sdk list)"
     if ! grep -Fxq "$sdk" <<< "$installed"; then
         echo "Installing the matching Linux build tools..."

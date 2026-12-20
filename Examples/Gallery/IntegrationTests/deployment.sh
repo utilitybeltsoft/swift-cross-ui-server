@@ -114,12 +114,23 @@ touch "$bundle/$public/.DS_Store"
 
 # Exercise the default Finder launch with a simulated Mac installer and
 # compiler. All downloads, installations and builds stay inside this fixture.
+mkdir -p "$work/Xcode Default/bin"
+printf '#!/bin/sh\necho "Picked incompatible ld from PATH" >&2\nexit 1\n' > "$work/bin/ld"
+printf '#!/bin/sh\nexit 0\n' > "$work/Xcode Default/bin/ld"
+chmod +x "$work/bin/ld" "$work/Xcode Default/bin/ld"
 cat > "$work/bin/mac-tool" <<'EOF'
 #!/bin/bash
 set -eu
+bin="$HOME/Library/Developer/Toolchains/swift-6.2.4-RELEASE.xctoolchain/usr/bin"
 case ${0##*/} in
     uname) echo Darwin ;;
-    xcrun|git) exit 0 ;;
+    git) exit 0 ;;
+    xcrun)
+        case "$*" in
+            "--sdk macosx --show-sdk-path") echo "$TMPDIR/MacOSX.sdk" ;;
+            "--toolchain XcodeDefault --sdk macosx --find ld") echo "$TMPDIR/Xcode Default/bin/ld" ;;
+            *) exit 2 ;;
+        esac ;;
     curl)
         while [ "$1" != --output ]; do shift; done
         echo package > "$2" ;;
@@ -128,11 +139,12 @@ case ${0##*/} in
         echo "Developer ID Installer: ${SIGNER:-Swift Open Source} (V9AUD2URP3)" ;;
     installer)
         test "$3 $4" = "-target CurrentUserHomeDirectory"
-        bin="$HOME/Library/Developer/Toolchains/swift-6.2.4-RELEASE.xctoolchain/usr/bin"
         mkdir -p "$bin"
         cp "$TMPDIR/bin/mac-tool" "$bin/swift"
         echo installed >> "$TMPDIR/setup" ;;
     swift)
+        test "$0" = "$bin/swift" || { echo "Picked Xcode's Swift instead of Swift.org's" >&2; exit 1; }
+        if [[ $1 == package || $1 == build ]]; then ld; fi
         case "$1 $2" in
             "sdk list") if [ -f "$TMPDIR/sdk" ]; then cat "$TMPDIR/sdk"; fi ;;
             "sdk install")
@@ -154,6 +166,7 @@ esac
 EOF
 chmod +x "$work/bin/mac-tool"
 for tool in uname xcrun git curl pkgutil installer; do ln -s mac-tool "$work/bin/$tool"; done
+ln -s "$work/bin/mac-tool" "$work/Xcode Default/bin/swift"
 cd "$work"
 if SIGNER=unknown "$repo/deploy.command" <<<y; then echo 'Bad signature accepted' >&2; exit 1; fi
 test ! -e "$work/setup"
