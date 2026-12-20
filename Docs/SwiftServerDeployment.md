@@ -56,3 +56,54 @@ covers the signing key, event methods and HTTP host changes.
 
 See the [gallery package](../Examples/Gallery/README.md) for the executable
 entry points and the shared Linux host's deployment steps.
+
+## Gallery build details
+
+The gallery scripts run from the repository root. The Mac setup downloads
+the Swift.org 6.2.4 installer, checks the signer, and installs it for the
+current user. It checks the Linux SDK download against the checksum for
+that release. The build adds the compiler to its own search path without
+editing your shell profile.
+
+To build without connecting to the server, run
+`./Examples/Gallery/Deploy/build-gallery.sh`. To package a matching
+static x86-64 Linux executable you already built, pass its path as the
+only argument. The build uses the pinned dependencies and applies the
+[musl patch](Patches/swiftcrossui-musl.patch) to the isolated checkout in
+`Examples/Gallery/.build/linux`. It ignores `SWIFTCROSSUI_SOURCE`.
+
+Each build refreshes the following Git-ignored folder, removing stale
+output. Keep edits in the source files.
+
+```text
+Deploy/Gallery/
+├── deploy.sh
+├── html/apps/swiftcrossui/web-phoenix-demo/
+│   ├── .htaccess
+│   ├── base.css
+│   ├── browser-runtime.js
+│   ├── gallery.cgi
+│   ├── gallery.css
+│   └── sample.png
+└── swiftcrossui-phoenix-demo/
+    └── GalleryCGI
+```
+
+The shared stylesheet and browser script come from
+[ServerBackend](../Sources/ServerBackend). The gallery stylesheet and
+image come from [GalleryDemo](../Examples/Gallery/Sources/GalleryDemo). The build copies
+[.htaccess](../Examples/Gallery/Deploy/.htaccess) and generates the `gallery.cgi` shell
+wrapper that starts the private Swift executable.
+
+The [upload script](../Examples/Gallery/Deploy/deploy.sh) checks the
+destination and runs the new executable with temporary session data.
+It mirrors the six public files and then activates the executable.
+The private `~/swiftcrossui-phoenix-demo/gallery-sessions/` directory
+stays on the server.
+
+For a one-step build and upload, run
+`./Examples/Gallery/Deploy/deploy-gallery.sh`. This command also accepts an
+existing binary path. Put `--dry-run` first to preview the new build.
+
+Run `./Examples/Gallery/IntegrationTests/deployment.sh` to test the scripts
+against disposable local directories without connecting to the server.

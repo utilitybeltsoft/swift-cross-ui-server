@@ -52,76 +52,35 @@ visitors a specific message when a save exceeds either limit.
 
 ## Deploy this gallery on the shared Linux host
 
-Run these commands from the **repository root**. The
-[build script](Deploy/build-gallery.sh) uses the Swift.org toolchain and
-its matching [Static Linux SDK](../../Docs/SwiftServerDeployment.md#build-for-the-server).
-Check the installed SDKs with `swift sdk list`. The upload also needs
-`rsync` and SSH access to the existing host with a trusted host key.
+Open Terminal, type `cd ` with a space after it, drag the
+`phoenix-approach` folder into the window and press Return.
+Run each step only after the previous one succeeds.
 
-### Build and inspect
+### 1. Set up your Mac once
 
 ```sh
-./Examples/Gallery/Deploy/build-gallery.sh
-ls -la Deploy/Gallery/html/apps/swiftcrossui/web-phoenix-demo/
+./Examples/Gallery/Deploy/setup-mac.sh
 ```
 
-The build uses the pinned dependencies and applies the
-[musl import patch](../../Docs/Patches/swiftcrossui-musl.patch) in the
-dedicated `Examples/Gallery/.build/linux` checkout. It ignores the
-development override `SWIFTCROSSUI_SOURCE`. To package a matching static
-x86-64 Linux executable you have already built, run
-`./Examples/Gallery/Deploy/build-gallery.sh /path/to/GalleryCGI` instead.
+This downloads about 2 GB and installs Swift 6.2.4 and the matching Linux
+build tools for your Mac account. If prompted for Apple’s developer tools,
+run `xcode-select --install`, click **Install**, then repeat step 1.
 
-Each build refreshes the following Git-ignored folder, removing stale
-output. Keep your edits in the source files. Building does not contact
-the deployment host.
-
-```text
-Deploy/Gallery/
-├── deploy.sh
-├── html/apps/swiftcrossui/web-phoenix-demo/
-│   ├── .htaccess
-│   ├── base.css
-│   ├── browser-runtime.js
-│   ├── gallery.cgi
-│   ├── gallery.css
-│   └── sample.png
-└── swiftcrossui-phoenix-demo/
-    └── GalleryCGI
-```
-
-The shared stylesheet and browser script come from
-[ServerBackend](../../Sources/ServerBackend). The gallery stylesheet and
-image come from [GalleryDemo](Sources/GalleryDemo). The build copies
-[.htaccess](Deploy/.htaccess) and generates the `gallery.cgi` shell
-wrapper that starts the private Swift executable.
-
-### Preview and upload
-
-**Deployment deletes every obsolete file and subdirectory in
-`~/html/apps/swiftcrossui/web-phoenix-demo/`**, including hidden files
-and old scripts such as `gallery.js`. Keep unrelated content elsewhere.
-Preview the changes to the server and check the `*deleting` lines.
+### 2. Build and preview the changes
 
 ```sh
-./Deploy/Gallery/deploy.sh --dry-run
+./Examples/Gallery/Deploy/deploy-gallery.sh --dry-run
 ```
 
-To upload that same build, run the following command.
+This creates `Deploy/Gallery/` and shows what would change on the server.
+Review the `*deleting` lines. An old `gallery.js` is expected there.
+
+### 3. Update the server
 
 ```sh
 ./Deploy/Gallery/deploy.sh
 ```
 
-The [upload script](Deploy/deploy.sh) verifies the destination and checks
-the new executable with a CGI GET using temporary session data. It mirrors
-the six public files, then activates the executable. Only the public demo
-directory is mirrored. The private `~/swiftcrossui-phoenix-demo/gallery-sessions/`
-directory, signing key and saved sessions stay on the server.
-
-For a one-step build and upload, run
-`./Examples/Gallery/Deploy/deploy-gallery.sh`. This command also accepts an
-existing binary path. Put `--dry-run` first to preview the new build.
-
-Run `./Examples/Gallery/IntegrationTests/deployment.sh` to test the scripts
-against disposable local directories without connecting to the server.
+This uploads the build you previewed. It removes obsolete files and folders
+only from `~/html/apps/swiftcrossui/web-phoenix-demo/`. Saved sessions
+and the signing key stay in the private directory.

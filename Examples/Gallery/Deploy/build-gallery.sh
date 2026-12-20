@@ -17,6 +17,11 @@ if [ "$#" -eq 1 ]; then
     binary=$1
 else
     cd "$gallery"
+    # Use the setup script's compiler for this build only.
+    mac_bin="$HOME/Library/Developer/Toolchains/swift-6.2.4-RELEASE.xctoolchain/usr/bin"
+    if [ -x "$mac_bin/swift" ]; then
+        export PATH="$mac_bin:$PATH"
+    fi
     # Keep the musl patch in a separate SwiftPM checkout. Use the versions
     # from Package.resolved even if a local development override is set.
     unset SWIFTCROSSUI_SOURCE
@@ -24,7 +29,7 @@ else
     common=(--scratch-path "$scratch" --disable-automatic-resolution --disable-experimental-prebuilts)
     build=(swift build "${common[@]}" --build-system native --swift-sdk x86_64-swift-linux-musl)
     if ! bin_dir="$("${build[@]}" --show-bin-path)"; then
-        echo "Use the Swift.org toolchain and matching Static Linux SDK, or pass an existing Linux GalleryCGI." >&2
+        echo "On your Mac, run ./Examples/Gallery/Deploy/setup-mac.sh from the repository root." >&2
         exit 1
     fi
     swift package "${common[@]}" resolve
