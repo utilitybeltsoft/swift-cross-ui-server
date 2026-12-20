@@ -104,5 +104,10 @@ these two folders on the server. Neither parent folder needs write access.
    `.htaccess` file and keep `gallery.cgi` executable (`0755`). Remove obsolete
    files only inside this public demo folder.
 
-The wrapper finds the private executable relative to its own location.
+The generated `gallery.cgi` finds the private folder by walking up from the
+public folder. If your host stores the public files elsewhere and links
+them into your home folder, that lookup can fail. Have your uploader set
+`runtime` in the upload copy of `gallery.cgi` to the full server path of
+`swiftcrossui-phoenix-demo`. Keep the local build unchanged.
+
 The CGI reads `SCRIPT_NAME` to scope the cookie to the gallery's URL directory.
