@@ -25,6 +25,12 @@
     max-width: 100%;
 }
 :where([data-browser-root]) button span { overflow-wrap: normal; }
+:where([data-browser-root]) .date-picker {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .25em .5em;
+}
 :where([data-browser-root]) button[aria-pressed="true"] { background: Highlight; color: HighlightText; }
 :where([data-browser-root]) .styled-field::placeholder { color: var(--placeholder); opacity: 1; }
 :where([data-browser-root]) .styled-field:focus-visible { outline-color: var(--field-focus); }

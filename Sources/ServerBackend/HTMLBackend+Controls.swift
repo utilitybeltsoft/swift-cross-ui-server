@@ -249,14 +249,29 @@ extension HTMLBackend: BackendFeatures.ColorPickers, BackendFeatures.DatePickers
     }
 
     nonisolated var supportedDatePickerStyles: [DatePickerStyle] { [.automatic, .compact] }
-    func createDatePicker() -> Widget { input("date") }
+    func createDatePicker() -> Widget {
+        let picker = Widget("div", children: [input("date")])
+        picker.attributes["class"] = "date-picker"
+        return picker
+    }
 
-    func updateDatePicker(_ widget: Widget, environment: EnvironmentValues, date: Date,
+    func updateDatePicker(_ picker: Widget, environment: EnvironmentValues, date: Date,
         range: ClosedRange<Date>, components: DatePickerComponents, onChange: @escaping (Date) -> Void
     ) {
+        let widget = picker.children[0]
         updateControl(widget, environment: environment)
         let hasTime = components.contains(.hourAndMinute)
         let hasDate = components.contains(.date) || !hasTime
+        if hasTime {
+            let zone = Widget("small")
+            zone.text = timeZoneLabel(for: date, environment: environment)
+            zone.attributes["aria-hidden"] = "true"
+            widget.attributes["aria-description"] = zone.text
+            picker.children = [widget, zone]
+        } else {
+            widget.attributes["aria-description"] = nil
+            picker.children = [widget]
+        }
         #if os(iOS) || os(visionOS)
         let hasSeconds = false
         #else
@@ -301,6 +316,7 @@ extension HTMLBackend: BackendFeatures.ColorPickers, BackendFeatures.DatePickers
         widget.attributes["min"] = range.lowerBound == .distantPast ? nil : fieldValue(range.lowerBound)
         widget.attributes["max"] = range.upperBound == .distantFuture ? nil : fieldValue(range.upperBound)
         widget.attributes["step"] = hasSeconds ? "1" : nil
+        // SwiftCrossUI's selection is a Binding<Date> and cannot be empty.
         widget.setFlag("required", true)
         widget.events["change"] = environment.isEnabled ? { value in
             // Browsers can omit zero seconds even with step="1".
@@ -315,5 +331,20 @@ extension HTMLBackend: BackendFeatures.ColorPickers, BackendFeatures.DatePickers
             onChange(result)
             return true
         } : nil
+    }
+
+    private func timeZoneLabel(for date: Date, environment: EnvironmentValues) -> String {
+        let zone = environment.timeZone
+        // Use the offset on the selected date, including daylight saving.
+        let seconds = zone.secondsFromGMT(for: date)
+        let minutes = abs(seconds) / 60
+        var offset = "UTC"
+        if seconds != 0 {
+            offset += seconds < 0 ? "-" : "+"
+            offset += String(format: "%02d:%02d", minutes / 60, minutes % 60)
+        }
+        guard zone.identifier.contains("/"), !zone.identifier.hasPrefix("Etc/") else { return offset }
+        let name = zone.localizedName(for: .generic, locale: environment.locale) ?? zone.identifier
+        return "\(name) (\(offset))"
     }
 }

@@ -296,6 +296,14 @@ root.addEventListener("change", ({ target }) => {
     if (target.type === "color") send(target, "input", target.value);
 });
 
+// A required date can be empty while editing individual segments. On leaving
+// the picker, restore the last server value without sending a synthetic change.
+root.addEventListener("focusout", ({ target }) => {
+    if (target.matches(".date-picker > input:required") && target.validity.valueMissing) {
+        target.value = target.defaultValue;
+    }
+});
+
 root.addEventListener("keydown", event => {
     const { target, key } = event;
     if (key === "Enter" && !event.isComposing && target.matches('input[type="text"], input[type="password"]')) {

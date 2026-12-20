@@ -173,10 +173,16 @@ of day. If a daylight-saving change skips the hidden time, it moves forward
 by the length of the gap. If the hidden time would cross a range boundary
 on the chosen day, the picker uses that boundary.
 
-`ServerView` sets the SwiftCrossUI time zone to UTC by default. Set
+`DatePicker` takes a nonoptional `Binding<Date>`, so the input is required.
+If a visitor leaves it empty, the browser restores the last server value
+when the field loses focus. For an optional date, store a `Date?` and
+provide a separate control to set or clear it.
+
+`ServerView` defaults to UTC. Pickers that show a clock display its time zone
+beside the input, including the UTC offset for the selected date. Set
 `.environment(\.timeZone, zone)` on a picker or its parent to display and
 interpret clock times in another zone. The browser sends the displayed
-fields without a time zone offset.
+fields without converting them to the visitor's time zone.
 
 ## Session cookies and storage
 
