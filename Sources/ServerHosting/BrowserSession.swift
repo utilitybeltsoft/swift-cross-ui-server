@@ -120,8 +120,19 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     public func document(for id: UUID) throws -> String {
         cleanUpOccasionally()
         let snapshot = try read(stateFile(id)) ?? Snapshot(state: initialState())
-        return BrowserPage.document(title: title, heading: heading,
-            eventPath: eventPath, stylesheet: stylesheet, fragment: render(snapshot, dark: false))
+        // The first GET doesn't tell us which scheme the browser will use.
+        // The two views can differ in structure and action paths as well as color.
+        let light = makeView(RequestState(snapshot.state), dark: false).render()
+        let dark = makeView(RequestState(snapshot.state), dark: true).render()
+        let shared = light.utf8.elementsEqual(dark.utf8)
+        let pageScope = scope(snapshot.state)
+        func fragment(_ html: String, dark: Bool?) -> String {
+            BrowserPage.fragment(html, revision: snapshot.revision, scope: pageScope,
+                dark: dark, supportsResync: true)
+        }
+        return BrowserPage.document(title: title, heading: heading, eventPath: eventPath, stylesheet: stylesheet,
+            fragment: fragment(light, dark: shared ? nil : false),
+            darkFragment: shared ? nil : fragment(dark, dark: true))
     }
 
     /// For single-request hosts such as CGI. Waits synchronously for file locks.

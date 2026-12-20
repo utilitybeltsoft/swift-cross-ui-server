@@ -29,11 +29,20 @@ private struct ThemedCounter: View {
     let id = UUID()
     let file = directory.appendingPathComponent(id.uuidString).appendingPathExtension("json")
     let page = try session.document(for: id)
+    #expect(page.contains("data-browser-initial-schemes"))
     #expect(page.contains(#"data-browser-scheme="light""#))
     #expect(page.contains(">Day</span>"))
+    #expect(page.contains(#"data-browser-scheme="dark""#))
+    #expect(page.contains(">Night</span>"))
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    let invalid = BrowserEvent(action: "0", event: BrowserEvent.colorScheme, value: "", revision: 0, dark: true)
+    guard case .invalid = try session.send(invalid, session: id) else {
+        Issue.record("A scheme refresh cannot run an action.")
+        return
+    }
     let refresh = BrowserEvent(action: "", event: BrowserEvent.colorScheme, value: "", revision: 0, dark: true)
     guard case .fragment(let dark) = try session.send(refresh, session: id) else {
-        Issue.record("Expected the first dark render.")
+        Issue.record("Expected a dark render.")
         return
     }
     #expect(dark.contains(#"data-browser-scheme="dark""#))
@@ -41,6 +50,7 @@ private struct ThemedCounter: View {
     #expect(dark.contains(#"data-revision="0""#))
     #expect(dark.contains(">Night</span>"))
     #expect(dark.contains("color:rgba(255, 255, 255, 1.0)"))
+    #expect(page.contains(dark))
     #expect(!FileManager.default.fileExists(atPath: file.path))
 
     let attribute = try #require(dark.range(of: "data-action=\""))
@@ -67,6 +77,28 @@ private struct ThemedCounter: View {
     #expect(current.contains(#"data-revision="1""#))
     #expect(stale.contains(">Night</span>"))
     #expect(stale.contains("Count: 1"))
+    let reloaded = try session.document(for: id)
+    #expect(reloaded.contains(current))
+    #expect(reloaded.contains(stale))
     #expect(try Data(contentsOf: file) == saved)
     #expect(try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate == modified)
+}
+
+@MainActor
+@Test func identicalSchemesShareOneInitialFragment() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var starts = 0
+    let session = try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+        initialState: { starts += 1; return starts }
+    ) { counter in
+        Button("Count: \(counter.wrappedValue)") { counter.wrappedValue += 1 }
+    }
+    let page = try session.document(for: UUID())
+    #expect(starts == 1)
+    #expect(page.components(separatedBy: "data-revision=").count == 2)
+    #expect(page.contains("Count: 1"))
+    #expect(page.contains("data-browser-resync"))
+    #expect(!page.contains("data-browser-initial-schemes"))
+    #expect(!page.contains("data-browser-scheme="))
 }

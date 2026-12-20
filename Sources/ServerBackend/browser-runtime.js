@@ -1,6 +1,15 @@
 const root = document.querySelector("[data-browser-root]");
 const status = document.querySelector("[data-browser-status]");
 const theme = matchMedia("(prefers-color-scheme: dark)");
+
+// Keep the subtree already visible through base.css, including any edits made
+// while the script loaded. Only this branch may open dialogs or send events.
+if (root.hasAttribute("data-browser-initial-schemes")) {
+    const unused = theme.matches ? "light" : "dark";
+    root.querySelector(`:scope > [data-browser-scheme="${unused}"]`)?.remove();
+    root.removeAttribute("data-browser-initial-schemes");
+}
+
 const queue = [];
 let sending = false;
 let updating = false;

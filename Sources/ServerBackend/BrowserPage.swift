@@ -70,10 +70,13 @@ public enum BrowserPage {
         """
     }
 
+    /// To support different initial views, pass a light `fragment` and a
+    /// `darkFragment` marked with their respective schemes at the same revision.
     public static func document(title: String, heading: String, eventPath: String,
-        stylesheet: String? = nil, fragment: String
+        stylesheet: String? = nil, fragment: String, darkFragment: String? = nil
     ) -> String {
         let stylesheetLink = stylesheet.map { "<link rel=\"stylesheet\" href=\"\(escapeHTML($0))\">" } ?? ""
+        let initialSchemes = darkFragment == nil ? "" : " data-browser-initial-schemes"
         return """
         <!doctype html>
         <html lang="en">
@@ -91,7 +94,7 @@ public enum BrowserPage {
           <main>
             <h1>\(escapeHTML(heading))</h1>
             <noscript><p>Enable JavaScript for live updates.</p></noscript>
-            <div data-browser-root="\(escapeHTML(eventPath))">\(fragment)</div>
+            <div data-browser-root="\(escapeHTML(eventPath))"\(initialSchemes)>\(fragment)\(darkFragment ?? "")</div>
             <p data-browser-status role="status"></p>
           </main>
         </body>

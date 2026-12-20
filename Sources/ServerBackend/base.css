@@ -1,3 +1,11 @@
+/* Select the initial view even while the document or deferred script is loading. */
+@media (prefers-color-scheme: dark) {
+    [data-browser-initial-schemes] > [data-browser-scheme="light"] { display: none; }
+}
+@media not all and (prefers-color-scheme: dark) {
+    [data-browser-initial-schemes] > [data-browser-scheme="dark"] { display: none; }
+}
+
 /* Keep defaults local to the rendered view and easy for apps to override. */
 [data-browser-status]:empty { display: none; }
 :where([data-browser-root]) * { box-sizing: border-box; }

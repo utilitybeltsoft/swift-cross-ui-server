@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Initial browser color scheme</title>
+<link rel="stylesheet" href="../../Sources/ServerBackend/base.css">
+<div data-browser-root="./events" data-browser-initial-schemes>
+    <div data-revision="4" data-browser-scope="counter" data-browser-scheme="light" data-browser-resync>
+        <button data-action="0.1" data-events="click">Day</button>
+        <input type="text">
+    </div>
+    <div data-revision="4" data-browser-scope="counter" data-browser-scheme="dark" data-browser-resync>
+        <input type="text">
+        <button data-action="0.2" data-events="click">Night</button>
+    </div>
+</div>
+<p data-browser-status></p>
+<output id="result">Running</output>
+<script>
+// Measure the real CSS before the runtime has a chance to modify the DOM.
+const app = document.querySelector("[data-browser-root]");
+const darkAtLoad = matchMedia("(prefers-color-scheme: dark)").matches;
+const visible = [...app.children].filter(child => child.getClientRects().length);
+const branches = [...app.children].map(child => child.cloneNode(true));
+const draft = visible[0]?.querySelector("input");
+if (draft) draft.value = "pending";
+
+const preference = new EventTarget();
+preference.matches = darkAtLoad;
+window.matchMedia = () => preference;
+const requests = [];
+let finishRefresh;
+window.fetch = async (_, options) => {
+    const message = JSON.parse(options.body);
+    requests.push(message);
+    const branch = branches[Number(message.dark)];
+    branch.dataset.revision = "5";
+    if (message.event === "color-scheme") {
+        await new Promise(resolve => { finishRefresh = resolve; });
+    }
+    return new Response(branch.outerHTML);
+};
+</script>
+<script src="../../Sources/ServerBackend/browser-runtime.js"></script>
+<script>
+(async () => {
+    const result = document.querySelector("#result");
+    function check(condition, reason) {
+        if (!condition) throw new Error(reason);
+    }
+    async function waitFor(condition, reason) {
+        for (let i = 0; i < 100; i++) {
+            if (condition()) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        throw new Error("Timed out waiting for " + reason);
+    }
+    try {
+        const expected = darkAtLoad ? "Night" : "Day";
+        check(visible.length === 1 && visible[0].textContent.trim() === expected, "Wrong first paint");
+        check(requests.length === 0, "Sent a startup request");
+        check(app.childElementCount === 1 && app.firstElementChild === visible[0]
+            && app.querySelector("input").value === "pending", "Replaced the visible branch");
+        check(!app.hasAttribute("data-browser-initial-schemes"), "Still filtering later renders");
+
+        app.querySelector("button").click();
+        await waitFor(() => app.firstElementChild.dataset.revision === "5", "click");
+        const click = requests[0];
+        check(click.dark === darkAtLoad && click.action === (darkAtLoad ? "0.2" : "0.1")
+            && click.revision === 4, "Sent the wrong action or scheme");
+
+        preference.matches = !darkAtLoad;
+        preference.dispatchEvent(new Event("change"));
+        await waitFor(() => finishRefresh, "live theme switch");
+        const change = requests[1];
+        check(change.event === "color-scheme" && change.dark === !darkAtLoad && change.revision === 5
+            && !change.action && !change.value, "Expected a read-only refresh");
+        check(app.firstElementChild.getClientRects().length, "Hid the page during the refresh");
+        finishRefresh();
+        await waitFor(() => app.querySelector("button").textContent !== expected, "new theme");
+        check(app.firstElementChild.getClientRects().length && requests.length === 2, "Lost the new theme");
+        result.textContent = "PASS";
+    } catch (error) {
+        result.textContent = "FAIL — " + error.message;
+    }
+})();
+</script>

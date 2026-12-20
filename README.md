@@ -86,16 +86,23 @@ request. See [BrowserSession](Sources/ServerHosting/BrowserSession.swift).
 
 ## Color scheme
 
-`BrowserSession` serves a light fallback before it knows the browser's
-preference. On load and when the system theme changes, the runtime compares
-that preference with the rendered fragment. A mismatch triggers a read-only
-render, so adaptive colors and views using `@Environment(\.colorScheme)`
-update without a click. This request does not run a control action, save a
-snapshot, or advance the revision.
+`BrowserSession` renders the same snapshot in light and dark modes on the
+initial GET. If the HTML is identical, it sends one copy. Otherwise,
+`base.css` uses `prefers-color-scheme` to show the matching view before
+JavaScript runs. The runtime keeps that view and removes the other one.
+There is no startup POST. This costs a second render on the server and can
+increase the size of the initial page. Keep view construction free of side
+effects and deploy the matching `base.css` and `browser-runtime.js` together.
 
-Custom hosts can opt in by passing the rendered `dark:` value to
-`BrowserPage.fragment` and handling `BrowserEvent.colorScheme` by rendering
-the current state with `event.dark`.
+Later theme changes can trigger a read-only `color-scheme` event. The server
+renders the current state with `event.dark` without running a control action,
+saving a snapshot or advancing the revision.
+
+Custom hosts can supply two `BrowserPage.fragment` results with the same
+revision and scope to `BrowserPage.document`. Pass the light one as
+`fragment:` and the dark one as `darkFragment:`, setting `dark:` on each
+fragment accordingly. Hosts serving a single marked fragment still get a
+read-only refresh if the browser's preference differs on load.
 
 ## Text length
 
@@ -242,10 +249,12 @@ honor this override. Unset it to return to the pinned release.
 swift test --build-system native --disable-experimental-prebuilts
 ```
 
-Open the [event recovery](Tests/BrowserRuntimeTests/event-recovery.html),
+Open the [initial color scheme](Tests/BrowserRuntimeTests/initial-color-scheme.html),
+[event recovery](Tests/BrowserRuntimeTests/event-recovery.html),
 [field synchronization](Tests/BrowserRuntimeTests/field-sync.html), and
 [modal dialog](Tests/BrowserRuntimeTests/modal-dialogs.html) tests locally
-in a browser. Each page displays `PASS` when its checks succeed.
+in a browser. Run the color scheme test once in light mode and once in
+dark mode. Each page displays `PASS` when its checks succeed.
 
 Vapor is a dependency of the gallery package. The two library products
 can be built independently of the demo.
