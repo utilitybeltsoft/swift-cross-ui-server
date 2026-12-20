@@ -59,8 +59,8 @@ entry points and the gallery's deployment instructions.
 
 ## Gallery build details
 
-Double-click **deploy.command** in the repository root to build the gallery,
-review the proposed changes, and publish. It installs Swift 6.2.4 and its
+Double-click **deploy.command** in the repository root to build the gallery
+locally. It installs Swift 6.2.4 and its
 matching Linux SDK for the current Mac account if needed. It checks the
 installer signature and SDK checksum and leaves the shell profile alone.
 
@@ -90,7 +90,12 @@ image come from [GalleryDemo](../Examples/Gallery/Sources/GalleryDemo). The buil
 [.htaccess](../Examples/Gallery/Deploy/.htaccess) and generates the `gallery.cgi` shell
 wrapper that starts the private Swift executable.
 
-After confirmation, the script checks the new executable with temporary
-session data. It removes obsolete files only from the public demo folder
-and then activates the executable. The private
-`~/swiftcrossui-phoenix-demo/gallery-sessions/` directory stays on the server.
+The build stops after refreshing `Deploy/Gallery/`. It has no upload step.
+When copying the output to a Linux host, keep both folders under the same
+parent. Only `html/` should be public. The wrapper finds the private
+executable relative to its own location. The CGI reads `SCRIPT_NAME` to
+scope the cookie to the gallery's URL directory.
+
+Preserve the private `swiftcrossui-phoenix-demo/gallery-sessions/`
+directory on the host across updates. It holds the signing key and saved
+sessions. Local cleanup leaves remote files unchanged.

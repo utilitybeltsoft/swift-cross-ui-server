@@ -1,5 +1,5 @@
 #!/bin/bash
-# Exercise the real packager and rsync against a disposable local server tree.
+# Exercise the real packager in a disposable local tree.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 work=$(mktemp -d /tmp/phoenix-deploy.XXXXXX)
@@ -12,43 +12,32 @@ public=html/apps/swiftcrossui/web-phoenix-demo
 private=swiftcrossui-phoenix-demo
 bundle="$repo/Deploy/Gallery"
 
-# Rewrite the target in copies only. The test PATH contains no SSH client.
+# Run the launcher unchanged. The test PATH contains no SSH client.
 mkdir -p "$work/bin" "$repo/$gallery/Sources/GalleryDemo" "$repo/Sources/ServerBackend"
 cp "$gallery"/Sources/GalleryDemo/{gallery.css,sample.png} "$repo/$gallery/Sources/GalleryDemo/"
 cp Sources/ServerBackend/{base.css,browser-runtime.js} "$repo/Sources/ServerBackend/"
 mkdir -p "$repo/$gallery/Deploy"
 cp "$gallery/Deploy/.htaccess" "$repo/$gallery/Deploy/"
 test -x deploy.command
-sed -e "s|/home/ut/utilitybelt\\.software|$HOME|g" \
-    -e 's/utilitybelt\.software@utilitybelt\.software/gallery.invalid/g' deploy.command > "$repo/deploy.command"
-for tool in cat chmod cmp cp diff dirname grep install ln mkdir mktemp mv rm sh touch; do
+cp deploy.command "$repo/"
+for tool in cat chmod cmp cp dirname grep install ln mkdir mktemp mv rm sh touch; do
     ln -s "$(type -P "$tool")" "$work/bin/$tool"
 done
 cat > "$work/bin/ssh" <<'EOF'
-#!/bin/bash
-set -eu
-while [[ $1 == -o ]]; do shift 2; done
-[[ $1 == gallery.invalid ]]
-shift
-cd "$HOME"
-exec /bin/sh -c "$*"
+#!/bin/sh
+touch "$TMPDIR/remote"
+echo "Unexpected SSH call" >&2
+exit 1
 EOF
 cat > "$work/bin/rsync" <<'EOF'
 #!/bin/bash
 set -eu
-args=("$@")
-last=$(( $# - 1 ))
-dest=${args[last]#gallery.invalid:}
-[[ $dest == "$TMPDIR/"* && $dest != */../* ]]
-if [[ ${args[last]} == gallery.invalid:* ]]; then
-    if [[ " $* " == *" --dry-run "* ]]; then
-        touch "$TMPDIR/previewed"
-    else
-        test -e "$TMPDIR/previewed"
-    fi
+if [[ "$*" == *:* || ${!#} != "$TMPDIR/"* || ${!#} == */../* ]]; then
+    touch "$TMPDIR/remote"
+    echo "Unexpected rsync destination" >&2
+    exit 1
 fi
-args[last]=$dest
-exec "$REAL_RSYNC" "${args[@]}"
+exec "$REAL_RSYNC" "$@"
 EOF
 cat > "$work/bin/file" <<'EOF'
 #!/bin/sh
@@ -58,59 +47,50 @@ cat > "$work/GalleryCGI" <<'EOF'
 #!/bin/sh
 set -eu
 test "$REQUEST_METHOD" = GET
-if [ "${CHECK_WRAPPER:-}" = 1 ]; then
-    test "$GALLERY_SESSION_DIRECTORY" = "$HOME/swiftcrossui-phoenix-demo/gallery-sessions"
-    exit
-fi
-test "$GALLERY_SESSION_DIRECTORY" != "$HOME/swiftcrossui-phoenix-demo/gallery-sessions"
-echo checked > "$TMPDIR/smoked"
-test ! -e "$TMPDIR/fail"
-printf 'Status: 200 OK\r\n\r\nTry this button\n'
+test "$GALLERY_SESSION_DIRECTORY" = "$CHECK_WRAPPER"
 EOF
-chmod +x "$work/bin/"{file,rsync,ssh} "$work/GalleryCGI" "$repo/deploy.command"
+chmod +x "$work/bin/"{file,rsync,ssh} "$work/GalleryCGI"
 export PATH="$work/bin"
 cd "$repo"
-mkdir -p "$HOME/$public/old" "$HOME/$private/gallery-sessions"
-touch "$HOME/$public/"{.obsolete,gallery.js,old/obsolete}
-echo wrapper > "$HOME/$public/gallery.cgi"
-echo sibling > "$HOME/$public/../other-app"
-echo previous > "$HOME/$private/GalleryCGI"
-echo private > "$HOME/$private/gallery-sessions/session-cookie.key"
-echo saved > "$HOME/$private/gallery-sessions/session.json"
-cp -R "$HOME" "$work/before"
-
-./deploy.command --dry-run "$work/GalleryCGI" <<<y > "$work/preview"
-grep -q 'gallery.js' "$work/preview"
+mkdir -p "$HOME"
+./deploy.command "$work/GalleryCGI" <<<yes
 for asset in .htaccess base.css browser-runtime.js gallery.css gallery.cgi sample.png; do
     test -s "$bundle/$public/$asset"
 done
 test -x "$bundle/$public/gallery.cgi"
+test -x "$bundle/$private/GalleryCGI"
+cmp "$work/GalleryCGI" "$bundle/$private/GalleryCGI"
 for launcher in "$bundle"/*.sh "$bundle"/*.command; do test ! -e "$launcher"; done
-touch "$bundle/$public/gallery.js"
-./deploy.command "$work/GalleryCGI" <<<no > "$work/cancelled"
-grep -q 'gallery.js' "$work/cancelled"
+touch "$bundle/$public/gallery.js" "$bundle/$public/.DS_Store"
+./deploy.command "$work/GalleryCGI" <<<yes
 test ! -e "$bundle/$public/gallery.js"
-./deploy.command "$work/GalleryCGI" </dev/null > "$work/eof"
-grep -q 'gallery.js' "$work/eof"
-test ! -e "$work/smoked"
-diff -r "$work/before" "$HOME"
+test ! -e "$bundle/$public/.DS_Store"
 
+# An incomplete build must leave the previous bundle in place.
 mv Sources/ServerBackend/base.css "$work/base.css"
-if ./deploy.command "$work/GalleryCGI" <<<y; then echo 'Missing source accepted' >&2; exit 1; fi
+if ./deploy.command "$work/GalleryCGI"; then echo 'Missing source accepted' >&2; exit 1; fi
+cmp "$work/base.css" "$bundle/$public/base.css"
 mv "$work/base.css" Sources/ServerBackend/base.css
-mv "$HOME/$public" "$work/elsewhere"
-ln -s "$work/elsewhere" "$HOME/$public"
-if ./deploy.command "$work/GalleryCGI" <<<y; then echo 'Symlinked target accepted' >&2; exit 1; fi
-rm "$HOME/$public"
-mv "$work/elsewhere" "$HOME/$public"
-diff -r "$work/before" "$HOME"
-touch "$work/fail"
-if ./deploy.command "$work/GalleryCGI" <<<yes; then echo 'Bad CGI accepted' >&2; exit 1; fi
-test -f "$work/smoked"
-diff -r "$work/before" "$HOME"
 
-rm "$work/fail" "$work/previewed" "$work/smoked"
-touch "$bundle/$public/.DS_Store"
+# Check both relative and absolute invocation after moving the bundle.
+mv "$bundle" "$work/Relocated site"
+(
+    cd "$work"
+    export REQUEST_METHOD=GET CHECK_WRAPPER="$work/Relocated site/$private/gallery-sessions"
+    "./Relocated site/$public/gallery.cgi"
+    unset HOME
+    "$work/Relocated site/$public/gallery.cgi"
+)
+
+mkdir "$bundle"
+echo keep > "$bundle/unrelated"
+if ./deploy.command "$work/GalleryCGI"; then echo 'Unrecognized output accepted' >&2; exit 1; fi
+grep -qx keep "$bundle/unrelated"
+mv "$bundle" "$work/Unrelated"
+ln -s "$work/Relocated site" "$bundle"
+if ./deploy.command "$work/GalleryCGI"; then echo 'Symlinked output accepted' >&2; exit 1; fi
+test -L "$bundle"
+rm "$bundle"
 
 # Exercise the default Finder launch with a simulated Mac installer and
 # compiler. All downloads, installations and builds stay inside this fixture.
@@ -170,17 +150,10 @@ ln -s "$work/bin/mac-tool" "$work/Xcode Default/bin/swift"
 cd "$work"
 if SIGNER=unknown "$repo/deploy.command" <<<y; then echo 'Bad signature accepted' >&2; exit 1; fi
 test ! -e "$work/setup"
-test ! -e "$work/previewed"
-"$repo/deploy.command" <<<y
-test -f "$work/smoked"
-"$repo/deploy.command" <<<n > "$work/repeat"
+test ! -e "$bundle"
+"$repo/deploy.command" <<<yes
+test -x "$bundle/$private/GalleryCGI"
+"$repo/deploy.command" </dev/null
 test "$(cat "$work/setup")" = $'installed\nsdk'
-test ! -e "$HOME/$public/.DS_Store"
-diff -r "$bundle/$public" "$HOME/$public"
-test -x "$HOME/$public/gallery.cgi"
-test -x "$HOME/$private/GalleryCGI"
-CHECK_WRAPPER=1 REQUEST_METHOD=GET "$HOME/$public/gallery.cgi"
-cmp "$work/GalleryCGI" "$HOME/$private/GalleryCGI"
-cmp "$work/before/$public/../other-app" "$HOME/$public/../other-app"
-diff -r "$work/before/$private/gallery-sessions" "$HOME/$private/gallery-sessions"
+test ! -e "$work/remote"
 echo 'Local deployment checks passed.'

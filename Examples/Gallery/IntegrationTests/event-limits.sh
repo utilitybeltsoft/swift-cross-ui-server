@@ -31,7 +31,8 @@ if [ ! -S "$socket" ]; then cat "$work/server.log" >&2; exit 1; fi
 
 http=(curl --disable --silent --show-error --max-time 10 --noproxy '*' --unix-socket "$socket" --output /dev/null)
 "${http[@]}" --fail --cookie-jar "$work/cookies" http://localhost/
-page=$(REQUEST_METHOD=GET "$bin/GalleryCGI")
+page=$(SCRIPT_NAME=/examples/gallery/gallery.cgi REQUEST_METHOD=GET "$bin/GalleryCGI")
+grep -q '^Set-Cookie: .*; Path=/examples/gallery/; HttpOnly' <<<"$page"
 cookie=$(awk -F '[ ;]' '/^Set-Cookie:/ {print $2}' <<<"$page")
 test -n "$cookie"
 

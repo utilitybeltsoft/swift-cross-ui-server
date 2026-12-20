@@ -4,8 +4,8 @@ This repository contains a reusable SwiftCrossUI HTML backend and a separate
 [gallery demo](Examples/Gallery/README.md). If you use an unversioned
 checkout, see [Migrating to 0.1.0](#migrating-to-010).
 
-To update the live gallery from a Mac, double-click **deploy.command** in
-this folder and confirm the preview.
+On a Mac, double-click **deploy.command** to build the Linux gallery
+in `Deploy/Gallery/`. The script finishes locally without uploading anything.
 
 > **Using `BrowserSession`?** Keep values that must survive a click in the
 > session's `Codable` state. `BrowserSession` builds a fresh view for the event
@@ -17,7 +17,7 @@ this folder and confirm the preview.
 | --- | --- |
 | [Sources/ServerBackend](Sources/ServerBackend) | SwiftCrossUI widgets rendered as HTML, the browser event format, the base stylesheet, and the browser script. |
 | [Sources/ServerHosting](Sources/ServerHosting) | Optional hosting support for rebuilding a SwiftCrossUI view from saved session state on each request. It also provides a CGI request handler. |
-| [Examples/Gallery](Examples/Gallery) | An independent Swift package with the gallery views, assets, Vapor and CGI executables, and [instructions for building and deploying the gallery](Examples/Gallery/README.md#deploy-this-gallery-on-the-shared-linux-host). |
+| [Examples/Gallery](Examples/Gallery) | An independent Swift package with the gallery views, assets, Vapor and CGI executables, and [instructions for building the gallery](Examples/Gallery/README.md#build-the-linux-gallery-on-a-mac). |
 | [Docs/SwiftServerDeployment.md](Docs/SwiftServerDeployment.md) | How to build and host an ordinary Swift server executable or a SwiftCrossUI web app. |
 
 ## Use the backend in another SwiftCrossUI app

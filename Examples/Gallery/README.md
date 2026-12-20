@@ -1,18 +1,19 @@
 # SwiftCrossUI Web Phoenix Approach
 
-This package contains the six-pane [live gallery](https://utilitybelt.software/apps/swiftcrossui/web-phoenix-demo/).
+This package contains the six-pane gallery demo.
 Its views and assets are in [Sources/GalleryDemo](Sources/GalleryDemo).
 It uses the reusable libraries from the repository root.
 
-## Deploy this gallery on the shared Linux host
+## Build the Linux gallery on a Mac
 
 Double-click **deploy.command** in the `phoenix-approach` folder in Finder.
-It installs any missing Swift build tools, builds the gallery, and previews
-the server changes. The first run may download about 2 GB.
+The script builds the gallery in **Deploy/Gallery/** and stops. It never
+connects to a deployment server. The first run may download about 2 GB of
+Swift build tools.
 
-Review the lines marked `*deleting`. Type **y** and press Return to publish,
-or press Return alone to cancel. Cleanup applies only to the public demo
-folder. Your saved sessions and signing key stay private.
+Each build removes stale files from that local output folder. Keep the
+public and private folders in their [generated layout](../../Docs/SwiftServerDeployment.md#gallery-build-details)
+when copying them to a Linux host.
 
 ## Run locally
 

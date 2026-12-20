@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click this file in Finder to build, preview and publish the gallery.
+# Double-click in Finder to build the gallery locally.
 set -euo pipefail
 umask 022
 
@@ -8,18 +8,9 @@ gallery="$root/Examples/Gallery"
 output="$root/Deploy/Gallery"
 public=html/apps/swiftcrossui/web-phoenix-demo
 runtime=swiftcrossui-phoenix-demo
-host=utilitybelt.software@utilitybelt.software
-home=/home/ut/utilitybelt.software
-ssh_options=(-o BatchMode=yes -o StrictHostKeyChecking=yes)
-ssh_command="ssh ${ssh_options[*]}"
 
-preview_only=false
-if [ "${1:-}" = --dry-run ]; then
-    preview_only=true
-    shift
-fi
 if [ "$#" -gt 1 ] || [[ ${1:-} == -* ]]; then
-    echo "Usage: $0 [--dry-run] [path/to/static-linux/GalleryCGI]" >&2
+    echo "Usage: $0 [path/to/static-linux/GalleryCGI]" >&2
     exit 2
 fi
 
@@ -100,11 +91,15 @@ package_gallery() {
     install -m 700 "$binary" "$stage/$runtime/GalleryCGI"
     install -m 644 "$gallery/Deploy/.htaccess" "$gallery"/Sources/GalleryDemo/{gallery.css,sample.png} \
         "$root"/Sources/ServerBackend/{base.css,browser-runtime.js} "$site/"
+    # Resolve the private directory from the installed layout, even when
+    # Apache does not set HOME or starts the wrapper from a different folder.
     cat > "$site/gallery.cgi" <<WRAPPER
 #!/bin/sh
+set -eu
 umask 077
-export GALLERY_SESSION_DIRECTORY='$home/$runtime/gallery-sessions'
-exec '$home/$runtime/GalleryCGI'
+runtime=\$(CDPATH= cd -P "\$(dirname "\$0")/../../../../$runtime" && pwd -P)
+export GALLERY_SESSION_DIRECTORY="\$runtime/gallery-sessions"
+exec "\$runtime/GalleryCGI"
 WRAPPER
     chmod 755 "$site/gallery.cgi"
     for name in .htaccess base.css browser-runtime.js gallery.cgi gallery.css sample.png; do
@@ -114,62 +109,13 @@ WRAPPER
         fi
     done
 
-    # Keep an inspectable local copy. Upload only the freshly assembled files,
-    # so edits or a second build during the preview cannot change this upload.
+    # Refresh only our generated output, after the new bundle is complete.
     if [ -L "$output" ] || { [ -e "$output" ] && [ ! -f "$output/$public/gallery.cgi" ]; }; then
         echo "Refusing to replace an unrecognized deployment folder at $output" >&2
         exit 1
     fi
     rsync -rcp --delete-after -- "$stage/" "$output/"
     echo "Built $output"
-}
-
-check_destination() {
-    ssh "${ssh_options[@]}" "$host" sh -s -- "$home" "$public" "$runtime" <<'CHECK'
-        set -eu
-        test "$HOME" = "$1"
-        test "$2" = html/apps/swiftcrossui/web-phoenix-demo
-        cd "$HOME/$2"
-        test "$(pwd -P)" = "$HOME/$2"
-        test ! -L "$HOME/$3"
-CHECK
-}
-
-mirror_public() {
-    # This is the only remote directory where obsolete files are deleted.
-    rsync -rcptzi --delay-updates --delete-after "$@" -e "$ssh_command" -- \
-        "$work/files/$public/" "$host:$home/$public/"
-}
-
-publish_gallery() {
-    # Recheck after the prompt. Never mirror the private runtime directory.
-    check_destination
-    ssh "${ssh_options[@]}" "$host" '
-        set -eu
-        umask 077
-        mkdir -p "$HOME/swiftcrossui-phoenix-demo/gallery-sessions"
-    '
-    rsync -cptz -e "$ssh_command" -- "$work/files/$runtime/GalleryCGI" "$host:$home/$runtime/GalleryCGI.new"
-    ssh "${ssh_options[@]}" "$host" sh -s -- "$runtime" <<'SMOKE'
-        set -eu
-        umask 077
-        runtime="$HOME/$1"
-        probe="$(mktemp -d "$runtime/.smoke.XXXXXXXX")"
-        trap 'rm -rf -- "$probe"' EXIT
-        if ! output=$(GALLERY_SESSION_DIRECTORY="$probe" REQUEST_METHOD=GET "$runtime/GalleryCGI.new") ||
-            ! printf "%s\n" "$output" | grep -q "Try this button"; then
-            rm -f -- "$runtime/GalleryCGI.new"
-            echo "The new gallery failed its test. The current gallery is unchanged." >&2
-            exit 1
-        fi
-SMOKE
-    mirror_public
-    ssh "${ssh_options[@]}" "$host" '
-        set -eu
-        cd "$HOME/swiftcrossui-phoenix-demo"
-        mv GalleryCGI.new GalleryCGI
-    '
-    echo "Gallery deployed."
 }
 
 if [ "$#" -eq 1 ]; then
@@ -179,18 +125,3 @@ else
     build_gallery
 fi
 package_gallery
-check_destination
-echo "Proposed changes on utilitybelt.software. Lines marked *deleting will be removed."
-rsync -cptzi --dry-run -e "$ssh_command" -- "$work/files/$runtime/GalleryCGI" "$host:$home/$runtime/GalleryCGI"
-mirror_public --dry-run
-if [ "$preview_only" = true ]; then
-    echo "Preview complete. No server files changed."
-    exit 0
-fi
-
-printf 'Update the gallery on utilitybelt.software? [y/N] '
-if read -r answer && [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]; then
-    publish_gallery
-else
-    echo "Cancelled. No server files changed."
-fi
