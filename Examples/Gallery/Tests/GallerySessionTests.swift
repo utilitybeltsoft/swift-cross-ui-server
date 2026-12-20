@@ -83,6 +83,11 @@ import Testing
     try event(password, "submit", value: "7")
     #expect(page.contains("7 characters"))
     #expect(page.contains("type=\"date\""))
+    let editor = try action(before: "First line", tag: "textarea")
+    let notes = String(repeating: "Line 🙂\n文\n", count: 1_000)
+    try event(editor, "input", value: notes)
+    #expect(page.contains(notes))
+    #expect(try request.document(for: id).contains(notes))
 
     try event(action(before: "Appearance</span>"))
     #expect(page.contains("linear-gradient"))

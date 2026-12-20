@@ -20,6 +20,7 @@ enum BrowserDragAction {
 }
 
 extension EnvironmentValues {
+    @Entry var webTextLimit: Int? = nil
     @Entry var webSecureFieldMode: WebSecureFieldMode? = nil
     @Entry var browserMetric: BrowserMetric? = nil
     @Entry var browserFocusRequest: Int? = nil
@@ -40,6 +41,13 @@ extension SecureField {
 }
 
 extension View {
+    /// Limits TextField and TextEditor input in UTF-16 code units, like HTML
+    /// `maxlength`. Defaults are 4,096 for fields and 10,000 for editors.
+    /// Values are clamped to 0...20,000. SecureField has separate limits.
+    public func webTextLimit(_ length: Int) -> some View {
+        environment(\.webTextLimit, min(max(0, length), BrowserEvent.maximumTextLength))
+    }
+
     /// Focuses an existing control when the request number changes.
     public func webFocusRequest(_ request: Int) -> some View {
         environment(\.browserFocusRequest, request)

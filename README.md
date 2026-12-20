@@ -95,6 +95,27 @@ Custom hosts can opt in by passing the rendered `dark:` value to
 `BrowserPage.fragment` and handling `BrowserEvent.colorScheme` by rendering
 the current state with `event.dark`.
 
+## Text length
+
+`TextField` defaults to 4,096 UTF-16 code units and `TextEditor` to 10,000.
+Use `.webTextLimit(_:)` on a field, editor or parent view to set a limit
+from 0 through 20,000. Values outside that range are clamped to it.
+
+```swift
+TextField("Title", text: $title).webTextLimit(120)
+TextEditor(text: $notes).webTextLimit(16_000)
+```
+
+The browser's `maxlength` and the server both count UTF-16 code units.
+For example, `a` counts as one and `🙂` counts as two. Swift checks edits
+and submissions before updating the binding or running `onSubmit`.
+`SecureField` has separate limits.
+
+Custom hosts should cap collection at `BrowserEvent.maximumBodyBytes`
+(128 KiB) and check the complete JSON size against `event.bodyByteLimit`
+after decoding. This allows for JSON escapes in `input` and `submit`
+events. Other events keep the 8,192-byte limit.
+
 ## Password submission
 
 Pressing Enter in a `SecureField` with an `onSubmit` handler sends the

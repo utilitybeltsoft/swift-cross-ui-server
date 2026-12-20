@@ -14,14 +14,22 @@ extension HTMLBackend {
         onChange: @escaping (String) -> Void, onSubmit: @escaping () -> Void
     ) {
         configureTextField(widget, placeholder: placeholder, environment: environment)
-        widget.events["input"] = environment.isEnabled ? { value in
-            guard value.utf8.count <= 1024 else { return false }
-            onChange(value)
-            return true
-        } : nil
+        configureTextInput(widget, limit: environment.webTextLimit ?? 4_096,
+            enabled: environment.isEnabled, onChange: onChange)
         widget.events["submit"] = environment.isEnabled ? { [weak widget] value in
             guard let change = widget?.events["input"], change(value) else { return false }
             onSubmit()
+            return true
+        } : nil
+    }
+
+    private func configureTextInput(_ widget: Widget, limit: Int, enabled: Bool,
+        onChange: @escaping (String) -> Void
+    ) {
+        widget.attributes["maxlength"] = String(limit)
+        widget.events["input"] = enabled ? { value in
+            guard value.utf16.count <= limit else { return false }
+            onChange(value)
             return true
         } : nil
     }
@@ -84,11 +92,8 @@ extension HTMLBackend {
 
     func updateTextEditor(_ widget: Widget, environment: EnvironmentValues, onChange: @escaping (String) -> Void) {
         updateControl(widget, environment: environment)
-        widget.events["input"] = environment.isEnabled ? { value in
-            guard value.utf8.count <= 1024 else { return false }
-            onChange(value)
-            return true
-        } : nil
+        configureTextInput(widget, limit: environment.webTextLimit ?? 10_000,
+            enabled: environment.isEnabled, onChange: onChange)
     }
 
     func setContent(ofTextEditor widget: Widget, to content: String) { widget.text = content }

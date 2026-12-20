@@ -52,6 +52,7 @@ public enum CGIHost {
                     (1...BrowserEvent.maximumBodyBytes).contains(length),
                     let event = try? JSONDecoder().decode(BrowserEvent.self,
                         from: FileHandle.standardInput.readData(ofLength: length)),
+                    length <= event.bodyByteLimit,
                     event.event != BrowserEvent.passwordSubmit
                         || request["HTTPS"]?.lowercased() == "on" || request["HTTPS"] == "1"
                 else {

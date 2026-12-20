@@ -43,7 +43,8 @@ struct GalleryServer {
         // Vapor rejects streams at the collection limit and skips collection for buffered bodies.
         let streamLimit = ByteCount(value: BrowserEvent.maximumBodyBytes + 1)
         app.on(.POST, "events", body: .collect(maxSize: streamLimit)) { request async throws -> Response in
-            guard (request.body.data?.readableBytes ?? 0) <= BrowserEvent.maximumBodyBytes else {
+            let bytes = request.body.data?.readableBytes ?? 0
+            guard bytes <= BrowserEvent.maximumBodyBytes else {
                 throw Abort(.payloadTooLarge)
             }
             guard request.headers.first(name: BrowserEvent.header) == "1",
@@ -52,6 +53,7 @@ struct GalleryServer {
                 throw Abort(.badRequest)
             }
             let event = try request.content.decode(BrowserEvent.self)
+            guard bytes <= event.bodyByteLimit else { throw Abort(.payloadTooLarge) }
             // This local HTTP demo accepts character counts only.
             guard event.event != BrowserEvent.passwordSubmit else { throw Abort(.badRequest) }
             do {

@@ -18,8 +18,9 @@ Open [the local gallery](http://127.0.0.1:8781/). Run
 `swift test --build-system native --disable-experimental-prebuilts` here
 to check gallery interactions, session isolation, and stale requests.
 
-Both hosts accept JSON events up to 8,192 bytes, including the event
-metadata. After the debug build, run
+Both hosts allow up to 128 KiB for `input` and `submit` events and 8,192
+bytes for other events, including JSON metadata. Individual controls also
+enforce their [text limits](../../README.md#text-length). After the debug build, run
 `bash IntegrationTests/event-limits.sh` to check CGI and both fixed-length
 and chunked Vapor requests. The test uses curl and a private Unix socket.
 
