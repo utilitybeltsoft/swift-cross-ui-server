@@ -118,7 +118,8 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
 }
 
 @MainActor
-@Test func passwordIsAvailableDuringSubmitAndClearedBeforeSaving() throws {
+@Test(arguments: [true, false])
+func passwordIsAvailableDuringSubmitAndClearedBeforeSaving(withButton: Bool) throws {
     struct Login: Codable {
         var password = ""
         var accepted = false
@@ -132,11 +133,15 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
         initialState: { Login() }
     ) { login in
         VStack {
-            SecureField("Password", text: login.password)
-                .onSubmit {
-                    login.wrappedValue.accepted = login.wrappedValue.password == secret
-                    login.wrappedValue.submissions += 1
-                }
+            let submit = {
+                login.wrappedValue.accepted = login.wrappedValue.password == secret
+                login.wrappedValue.submissions += 1
+            }
+            if withButton {
+                SecureField("Password", text: login.password).webSubmitButton("Sign in", action: submit)
+            } else {
+                SecureField("Password", text: login.password).onSubmit(perform: submit)
+            }
             Text(login.wrappedValue.accepted ? "Accepted" : "Pending")
         }
     }

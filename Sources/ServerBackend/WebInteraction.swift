@@ -7,8 +7,8 @@ public enum BrowserMetric: String, Sendable {
 
 /// Controls what a web `SecureField` delivers to its binding.
 public enum WebSecureFieldMode: Sendable {
-    /// Keep edits in the browser. On Enter, send the password over same-origin
-    /// HTTPS, set the binding, run `onSubmit`, then clear the binding.
+    /// Keep edits in the browser. On submission, send the password over
+    /// same-origin HTTPS, set the binding, run `onSubmit`, then clear the binding.
     case submit
     /// Send only a character count. The binding receives one bullet per character.
     case lengthOnly
@@ -22,6 +22,7 @@ enum BrowserDragAction {
 extension EnvironmentValues {
     @Entry var webTextLimit: Int? = nil
     @Entry var webSecureFieldMode: WebSecureFieldMode? = nil
+    @Entry var browserPasswordSubmitButton = false
     @Entry var browserMetric: BrowserMetric? = nil
     @Entry var browserFocusRequest: Int? = nil
     @Entry var browserDismissButton = false
@@ -37,6 +38,16 @@ extension SecureField {
     /// it into session state, rendered content, or logs.
     public func webSecureFieldMode(_ mode: WebSecureFieldMode) -> some View {
         environment(\.webSecureFieldMode, mode)
+    }
+
+    /// Places a button below this field. Clicking it or pressing Enter in the
+    /// field submits the password over same-origin HTTPS. Read the binding
+    /// inside `action`. It is cleared as soon as the submit handlers return.
+    public func webSubmitButton(_ title: String, action: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading) {
+            self.webSecureFieldMode(.submit).onSubmit(perform: action)
+            Button(title).environment(\.browserPasswordSubmitButton, true)
+        }
     }
 }
 

@@ -33,6 +33,39 @@ private func fieldAction(_ html: String) throws -> String {
 }
 
 @MainActor
+@Test func passwordButtonAndEnterShareOneFieldAction() throws {
+    var text = ""
+    var submitted: [String] = []
+    let binding = Binding(get: { text }, set: { text = $0 })
+    let field = SecureField("Password", text: binding)
+        .webSubmitButton("Sign in & continue") { submitted.append(text) }
+        .webControlLabel("Account password")
+        .webFocusRequest(1)
+    let view = ServerView(field)
+    let html = view.render()
+    #expect(html.contains(#"class="stack column""#))
+    #expect(html.contains(#"data-events="password-submit""#))
+    #expect(html.contains("Sign in &amp; continue"))
+    #expect(html.components(separatedBy: "data-action=").count == 2)
+    let button = try #require(html.range(of: "<button "))
+    let attributes = html[button.upperBound...].prefix { $0 != ">" }
+    #expect(attributes.contains("data-browser-password-submit"))
+    #expect(attributes.contains(#"type="button""#))
+    #expect(html.components(separatedBy: #"aria-label="Account password""#).count == 2)
+    #expect(html.components(separatedBy: #"data-browser-focus="1""#).count == 2)
+    #expect(!attributes.contains("aria-label") && !attributes.contains("data-browser-focus"))
+    let action = try fieldAction(html)
+    #expect(!view.dispatch(action, event: "click", value: ""))
+    #expect(view.dispatch(action, event: BrowserEvent.passwordSubmit, value: "secret"))
+    #expect(submitted == ["secret"])
+    #expect(text.isEmpty)
+    #expect(!view.render().contains("secret"))
+    let disabled = ServerView(field.disabled(true)).render()
+    #expect(disabled.components(separatedBy: "disabled=").count == 3)
+    #expect(!disabled.contains("data-action"))
+}
+
+@MainActor
 @Test func explicitPasswordSubmissionNeverRendersTheBinding() throws {
     var text = "initial-secret"
     var writes: [String] = []

@@ -133,33 +133,39 @@ events. Other events keep the 8,192-byte limit.
 
 ## Password submission
 
-Pressing Enter in a `SecureField` with an `onSubmit` handler sends the
+Use `.webSubmitButton` on a `SecureField` to place a button below it.
+Clicking the button or pressing Enter in the field sends that field's
 password once to the app's HTTPS event endpoint. Typing stays in the browser.
 Read the binding during the synchronous callback. The backend clears it
 before rendering or saving the next session snapshot.
 
 ```swift
-SecureField("Password", text: login.password)
-    .onSubmit {
-        login.wrappedValue.signedIn = authenticate(
-            username: login.wrappedValue.username,
-            password: login.wrappedValue.password
-        )
-    }
+VStack {
+    TextField("Username", text: login.username)
+    SecureField("Password", text: login.password)
+        .webSubmitButton("Sign in") {
+            login.wrappedValue.signedIn = authenticate(
+                username: login.wrappedValue.username,
+                password: login.wrappedValue.password
+            )
+        }
+}
 ```
 
 Here `login` is a binding to the app's state and `authenticate` is the app's
 verification function. Keep the password property initially empty. Avoid
-logging the event body or copying the password into other state. A separate
-button click does not submit the field.
+logging the event body or copying the password into other state. Ordinary
+`Button` actions have no access to passwords waiting in the browser.
 
-An inherited `onSubmit` also enables password submission. Fields without a
-handler default to sending a character count and writing bullets to the
+For Enter alone, use `.onSubmit { … }` in place of `.webSubmitButton`.
+An inherited `onSubmit` also enables password submission. Fields without
+a handler default to sending a character count and writing bullets to the
 binding. To choose explicitly, apply `.webSecureFieldMode(.submit)` or
 `.webSecureFieldMode(.lengthOnly)` directly to the field. The gallery uses
 `.lengthOnly` for both edits and Enter.
 
 Serve the page and event URL over HTTPS on the same origin without redirects.
+On plain HTTP, both actions show a warning and leave the password in the browser.
 Passwords over 1,024 UTF-8 bytes are rejected. `CGIHost` checks the web
 server's `HTTPS` variable (`on` or `1`). Custom hosts must reject
 `BrowserEvent.passwordSubmit` on insecure requests before dispatch.
@@ -264,10 +270,13 @@ swift test --build-system native --disable-experimental-prebuilts
 Open the [custom host](Tests/BrowserRuntimeTests/custom-host.html),
 [initial color scheme](Tests/BrowserRuntimeTests/initial-color-scheme.html),
 [event recovery](Tests/BrowserRuntimeTests/event-recovery.html),
-[field synchronization](Tests/BrowserRuntimeTests/field-sync.html), and
+[field synchronization](Tests/BrowserRuntimeTests/field-sync.html),
+[password submission](Tests/BrowserRuntimeTests/password-submit.html), and
 [modal dialog](Tests/BrowserRuntimeTests/modal-dialogs.html) tests locally
 in a browser. Run the color scheme test once in light mode and once in
-dark mode. Each page displays `PASS` when its checks succeed.
+dark mode. The password test checks refusal on file and HTTP URLs. Serve
+it over HTTPS to also test submission and recovery with a simulated host.
+Each page displays `PASS` when its checks succeed.
 
 Vapor is a dependency of the gallery package. The two library products
 can be built independently of the demo.

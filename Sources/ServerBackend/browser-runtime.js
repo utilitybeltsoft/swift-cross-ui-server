@@ -178,7 +178,7 @@ async function flush() {
             if (field) {
                 if (!root.contains(field) || field.disabled || field.value !== message.value) continue;
                 if (location.protocol !== "https:" || endpoint.protocol !== "https:" || endpoint.origin !== location.origin) {
-                    status.textContent = "Passwords require an HTTPS page and an event URL on the same site.";
+                    status.textContent = "Passwords require an HTTPS page and an event URL on the same origin.";
                     continue;
                 }
                 if (new TextEncoder().encode(message.value).length > 1024) {
@@ -271,11 +271,20 @@ function syncNode(node, next, restoreFields = false, control = null) {
     }
 }
 
+const passwordSubmitField = "input[type=password]:enabled[data-events~=password-submit]";
 root.addEventListener("click", event => {
-    const button = event.target.closest("button[data-action]:enabled");
+    const button = event.target.closest("button:is([data-action], [data-browser-password-submit]):enabled");
     if (!button || !root.contains(button) || event.defaultPrevented) return;
     event.preventDefault();
-    send(button, "click");
+    if (button.hasAttribute("data-browser-password-submit")) {
+        // webSubmitButton creates a private VStack for just this field and its button.
+        const fields = button.closest(".stack")?.querySelectorAll('input[type="password"]');
+        if (fields?.length === 1 && fields[0].matches(passwordSubmitField)) {
+            send(fields[0], "password-submit", fields[0].value);
+        }
+    } else {
+        send(button, "click");
+    }
 });
 
 const segments = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
@@ -311,7 +320,7 @@ root.addEventListener("keydown", event => {
     const { target, key } = event;
     if (key === "Enter" && !event.isComposing && target.matches('input[type="text"], input[type="password"]')) {
         event.preventDefault();
-        if (target.matches("input[type=password][data-events~=password-submit]")) {
+        if (target.matches(passwordSubmitField)) {
             if (!event.repeat) send(target, "password-submit", target.value);
         } else {
             send(target, "submit", inputValue(target));

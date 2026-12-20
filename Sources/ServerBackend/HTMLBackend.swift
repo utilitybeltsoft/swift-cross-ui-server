@@ -72,15 +72,22 @@ final class HTMLBackend: BackendFeatures.BaseStubs {
     func createButton(wrapping label: Widget) -> Widget { Widget("button", children: [label]) }
 
     func updateButton(_ button: Widget, environment: EnvironmentValues, action: @escaping () -> Void) {
-        button.click = environment.isEnabled ? action : nil
+        let submitsPassword = environment.browserPasswordSubmitButton
+        button.click = environment.isEnabled && !submitsPassword ? action : nil
         updateControl(button, environment: environment)
-        button.setFlag("data-browser-dismiss", environment.browserDismissButton && environment.isEnabled)
+        button.setFlag("data-browser-password-submit", submitsPassword)
+        if submitsPassword {
+            // The pair's label and focus requests belong to the password field.
+            button.attributes["aria-label"] = nil
+            button.attributes["data-browser-focus"] = nil
+        }
+        button.setFlag("data-browser-dismiss", environment.browserDismissButton && button.click != nil)
         button.attributes["draggable"] = nil
         button.attributes["data-browser-drag-source"] = nil
         button.attributes["data-browser-drop-target"] = nil
         button.events["dragstart"] = nil
         button.events["drop"] = nil
-        if environment.isEnabled {
+        if button.click != nil {
             switch environment.browserDragAction {
                 case .source(let group, let action):
                     button.attributes["draggable"] = "true"
