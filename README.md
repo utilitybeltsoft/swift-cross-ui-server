@@ -150,22 +150,43 @@ serving the same app must share that directory. `BrowserSession` creates a
 the key across deployments. The filesystem must support hard links and
 POSIX file locks.
 
-In an asynchronous HTTP host, use `try await session.send(event, session: id)`
-so a request can suspend while another process updates the same session.
-The synchronous overload is intended for single-request hosts such as CGI.
-
 `CGIHost` and the gallery's Vapor server issue HMAC-SHA256 signed cookies.
 A page load replaces a missing, unsigned or invalid cookie with a new session.
 An event with such a cookie gets HTTP 400 and the visitor must reload.
 When upgrading from unsigned cookies, old snapshots still count toward the
 limit until they expire 24 hours after the last successful edit.
 
-By default, a directory holds up to 1,000 snapshots. Set `maximumSessions:`
-on `BrowserSession` to change the limit. Before saving a new session, the
-server removes expired snapshots. If the directory is still full, the server
-returns HTTP 503 without running the action. Existing sessions can still
-save changes. The limit bounds file count. Clients can still request many
-valid cookies, so consider request rate limits on a public host.
+### Session limits
+
+A session takes a slot on its first successful save. Page loads, read-only
+requests and updates to existing sessions don't take additional slots.
+`BrowserSession` removes expired snapshots before admitting a new session.
+The following limits are configurable in its initializer.
+
+| Setting | Default | Response when full |
+| --- | --- | --- |
+| `maximumSessions` | 1,000 snapshots per directory | HTTP 503 |
+| `maximumSessionsPerClient` | 10% of the slots per address, rounded down with a minimum of one | HTTP 429 |
+| `maximumNewSessionsPerMinute` | 10 new sessions per address in the past 60 seconds | HTTP 429 |
+
+Both hosts check limits before running the action. Existing sessions can
+still save, even after an address change. The private `session-admissions`
+file tracks creation times and keyed hashes of client addresses across
+processes. Snapshots created before upgrading count toward the directory
+limit only.
+
+`CGIHost` uses `REMOTE_ADDR` and the Vapor gallery uses the socket's remote
+address. Visitors sharing an address share both per-address limits. If you
+run behind a proxy, configure your host to obtain the verified client address
+from a trusted proxy. Ignore forwarding headers supplied directly by visitors.
+Many different addresses can still fill the directory.
+
+In a custom async host, use
+`try await session.forClient(at: peerIP).send(event, session: id)` so a
+request can suspend while another process updates the same session.
+Use the synchronous overload for single-request hosts such as CGI. Without
+a client address only the directory limit applies. Map `clientLimitReached`
+to HTTP 429 with `Retry-After: 60` and `capacityReached` to HTTP 503.
 
 Custom `BrowserSessionHandling` implementations must provide a `cookieSigner`.
 Use `try SessionCookieSigner(key: secret)` with 32 random bytes kept private

@@ -15,6 +15,8 @@ public enum CGIHost {
             let session = try makeSession(request)
             try serve(request, session: session, cookieName: cookieName,
                 cookiePath: cookiePath, secureCookie: secureCookie)
+        } catch BrowserSessionError.clientLimitReached {
+            respond("429 Too Many Requests", retryAfter: 60, body: "Too many new sessions from this network. Try again later.")
         } catch BrowserSessionError.capacityReached {
             respond("503 Service Unavailable", body: "Session storage is full. Try again later.")
         } catch {
@@ -56,7 +58,7 @@ public enum CGIHost {
                     respond("400 Bad Request", body: "Reload the page and try again.")
                     return
                 }
-                switch try session.send(event, session: id) {
+                switch try session.forClient(at: request["REMOTE_ADDR"]).send(event, session: id) {
                     case .fragment(let html): respond("200 OK", body: html)
                     case .stale(let html): respond("409 Conflict", body: html)
                     case .invalid: respond("400 Bad Request", body: "This control event is unavailable.")
@@ -66,9 +68,10 @@ public enum CGIHost {
         }
     }
 
-    private static func respond(_ status: String, cookie: String? = nil, body: String) {
+    private static func respond(_ status: String, cookie: String? = nil, retryAfter: Int? = nil, body: String) {
         var headers = ["Status: \(status)", "Content-Type: text/html; charset=utf-8", "Cache-Control: no-store"]
         if let cookie { headers.append("Set-Cookie: \(cookie)") }
+        if let retryAfter { headers.append("Retry-After: \(retryAfter)") }
         print(headers.joined(separator: "\r\n") + "\r\n\r\n" + body, terminator: "")
     }
 }

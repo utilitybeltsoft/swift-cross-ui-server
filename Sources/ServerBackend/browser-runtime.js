@@ -91,6 +91,7 @@ function waitForRetry(text) {
 async function deliver(endpoint, payload, supportsResync) {
     const edit = payload.event === "input" || payload.event === "change";
     const refresh = payload.event === "color-scheme";
+    const limited = "Too many new sessions from this network. Try again later.";
     let failure;
     try {
         return await postEvent(endpoint, payload);
@@ -122,7 +123,8 @@ async function deliver(endpoint, payload, supportsResync) {
                 return current;
             }
             if (!edit || !transient(failure)) {
-                const notice = failure.status === 503 ? "The server is busy. Try again later."
+                const notice = failure.status === 429 ? limited
+                    : failure.status === 503 ? "The server is busy. Try again later."
                     : failure.status === 400 ? "The server rejected the change. Check your input and try again."
                     : "Could not confirm the action. Check the refreshed page before trying again.";
                 return { ...current, notice };
@@ -131,7 +133,8 @@ async function deliver(endpoint, payload, supportsResync) {
             if (!transient(error)) throw error;
         }
         retry = edit && transient(failure);
-        await waitForRetry(retry ? "Your edit hasn't been confirmed." : "Couldn't refresh the page.");
+        await waitForRetry(failure.status === 429 ? limited
+            : retry ? "Your edit hasn't been confirmed." : "Couldn't refresh the page.");
     }
 }
 

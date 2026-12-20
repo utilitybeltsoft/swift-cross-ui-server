@@ -10,14 +10,20 @@ public enum BrowserResult: Sendable {
 
 public enum BrowserSessionError: Error {
     case capacityReached
+    case clientLimitReached
 }
 
 @MainActor
 public protocol BrowserSessionHandling: Sendable {
     var cookieSigner: SessionCookieSigner { get }
+    func forClient(at address: String?) -> Self
     func document(for id: UUID) throws -> String
     func send(_ event: BrowserEvent, session id: UUID) throws -> BrowserResult
     func send(_ event: BrowserEvent, session id: UUID) async throws -> BrowserResult
+}
+
+extension BrowserSessionHandling {
+    public func forClient(at address: String?) -> Self { self }
 }
 
 /// Handles browser requests using a saved snapshot of the session's `Codable` state.
@@ -34,6 +40,9 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     public let cookieSigner: SessionCookieSigner
     private let directory: URL
     private let maximumSessions: Int
+    private let maximumSessionsPerClient: Int
+    private let maximumNewSessionsPerMinute: Int
+    private var clientAddress: String?
     private let eventPath: String
     private let title: String
     private let heading: String
@@ -67,6 +76,8 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
     /// The next accepted event saves the new state.
     /// Use a private directory outside the web root. It holds the signing key
     /// and up to `maximumSessions` snapshots. Existing sessions stay writable at capacity.
+    /// When the host supplies a client address, it can create up to 10 new
+    /// sessions per minute and hold 10% of the slots (at least one) by default.
     public init(
         directory: URL,
         eventPath: String,
@@ -74,13 +85,20 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
         heading: String? = nil,
         stylesheet: String? = nil,
         maximumSessions: Int = 1_000,
+        maximumSessionsPerClient: Int? = nil,
+        maximumNewSessionsPerMinute: Int = 10,
         initialState: @escaping () -> State,
         scope: @escaping (State) -> String = { _ in "" },
         content: @escaping (Binding<State>) -> Content
     ) throws {
-        guard maximumSessions > 0 else { throw POSIXError(.EINVAL) }
+        let perClient = maximumSessionsPerClient ?? max(1, maximumSessions / 10)
+        guard maximumSessions > 0, perClient > 0, maximumNewSessionsPerMinute > 0 else {
+            throw POSIXError(.EINVAL)
+        }
         self.directory = directory
         self.maximumSessions = maximumSessions
+        self.maximumSessionsPerClient = perClient
+        self.maximumNewSessionsPerMinute = maximumNewSessionsPerMinute
         self.eventPath = eventPath
         self.title = title
         self.heading = heading ?? title
@@ -91,6 +109,14 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
         self.cookieSigner = try SessionCookieSigner(directory: directory)
+    }
+
+    /// Scope a request to the host's trusted peer address. Existing sessions
+    /// can still be used when their owners move to a different network.
+    public func forClient(at address: String?) -> Self {
+        var copy = self
+        copy.clientAddress = address
+        return copy
     }
 
     public func document(for id: UUID) throws -> String {
@@ -150,20 +176,29 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
         // Release the session lock before admission, which may prune other sessions.
         return try SessionLock(directory: directory).withLock(waiting: waiting) {
-            let count = try pruneAndCountSessions()
+            let live = try pruneSessions()
             let fresh = stateFile(id)
             return try lock.withLock(waiting: waiting) {
                 // Another request may have created this session in the meantime.
-                let existing = try read(fresh)
-                guard existing != nil || count < maximumSessions else {
-                    throw BrowserSessionError.capacityReached
+                if let existing = try read(fresh) {
+                    return try apply(event, to: existing, at: fresh)
                 }
-                return try apply(event, to: existing ?? Snapshot(state: initialState()), at: fresh)
+                guard live.count < maximumSessions else { throw BrowserSessionError.capacityReached }
+                var admissions: SessionAdmissions?
+                if let clientAddress, !clientAddress.isEmpty {
+                    var records = try SessionAdmissions(directory: directory, live: live)
+                    try records.admit(id, client: cookieSigner.admissionTag(for: clientAddress),
+                        maximum: maximumSessionsPerClient, perMinute: maximumNewSessionsPerMinute)
+                    admissions = records
+                }
+                return try apply(event, to: Snapshot(state: initialState()), at: fresh, admissions: admissions)
             }
         }
     }
 
-    private func apply(_ event: BrowserEvent, to snapshot: Snapshot, at file: URL) throws -> BrowserResult {
+    private func apply(_ event: BrowserEvent, to snapshot: Snapshot, at file: URL,
+        admissions: SessionAdmissions? = nil
+    ) throws -> BrowserResult {
         guard snapshot.revision == event.revision else {
             let html = render(snapshot, dark: event.dark)
             return snapshot.acknowledges(event) ? .fragment(html) : .stale(html)
@@ -173,7 +208,10 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
         _ = view.render()
         guard dispatch(event, to: view) else { return .invalid }
         let next = Snapshot(revision: snapshot.revision + 1, state: state.value, lastRequestID: event.requestID)
-        try JSONEncoder().encode(next).write(to: file, options: .atomic)
+        let encoded = try JSONEncoder().encode(next)
+        // A failed snapshot write leaves no live ID, so the next admission drops its entry.
+        try admissions?.save()
+        try encoded.write(to: file, options: .atomic)
         return .fragment(render(next, dark: event.dark))
     }
 
@@ -231,35 +269,35 @@ public struct BrowserSession<State: Codable, Content: View>: BrowserSessionHandl
 
     private func cleanUpOccasionally() {
         guard Int.random(in: 0..<64) == 0 else { return }
-        _ = try? SessionLock(directory: directory).withLock(waiting: false) { try pruneAndCountSessions() }
+        _ = try? SessionLock(directory: directory).withLock(waiting: false) { try pruneSessions() }
     }
 
-    private func pruneAndCountSessions() throws -> Int {
+    private func pruneSessions() throws -> Set<String> {
         let files = try FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey])
-        var count = 0
+        var live = Set<String>()
         for file in files where file.pathExtension == "json" {
             guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent),
                 try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             else { continue }
             if try isCurrent(file) {
-                count += 1
+                live.insert(id.uuidString)
                 continue
             }
             do {
                 try SessionLock(directory: directory, session: id).withLock(waiting: false) {
                     // Recreate the URL so Foundation fetches a fresh modification date.
                     if try isCurrent(URL(fileURLWithPath: file.path)) {
-                        count += 1
+                        live.insert(id.uuidString)
                     } else {
                         try FileManager.default.removeItem(at: file)
                     }
                 }
             } catch is SessionLock.Busy {
                 // An active writer may renew this snapshot. Keep its slot until the next sweep.
-                count += 1
+                live.insert(id.uuidString)
             }
         }
-        return count
+        return live
     }
 }

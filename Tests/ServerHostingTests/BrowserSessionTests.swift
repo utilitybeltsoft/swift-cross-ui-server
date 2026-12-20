@@ -222,6 +222,99 @@ func recoversFromUndecodableSnapshots(_ saved: String) throws {
 }
 
 @MainActor
+@Test func signedCookieChurnLeavesRoomForOtherAddresses() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var actions = 0
+    func open() throws -> any BrowserSessionHandling {
+        try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+            maximumSessions: 50, initialState: { 0 }
+        ) { count in
+            Button("Count: \(count.wrappedValue)") {
+                actions += 1
+                count.wrappedValue += 1
+            }
+        }
+    }
+    let session = try open()
+    let ids = (0..<80).map { _ in session.cookieSigner.session(for: nil, name: "app").id }
+    let action = try firstAction(in: session.document(for: ids[0]))
+    let click = BrowserEvent(action: action, event: "click", value: "", revision: 0, dark: false)
+    let address = "192.0.2.1"
+    for id in ids.prefix(5) {
+        _ = try session.forClient(at: address).send(click, session: id)
+    }
+    // CGI creates a fresh handler on each request.
+    let reopened = try open().forClient(at: address)
+    for id in ids.dropFirst(5) {
+        #expect(throws: BrowserSessionError.clientLimitReached) { try reopened.send(click, session: id) }
+    }
+    #expect(actions == 5)
+    let other = session.forClient(at: "192.0.2.2")
+    _ = try other.send(click, session: ids[5])
+    let update = BrowserEvent(action: action, event: "click", value: "", revision: 1, dark: false)
+    _ = try reopened.send(update, session: ids[0])
+    _ = try reopened.send(update, session: ids[5])
+    #expect(actions == 8)
+    #expect(try session.document(for: ids[0]).contains("Count: 2"))
+    #expect(try session.document(for: ids[5]).contains("Count: 2"))
+    let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+    #expect(files.filter { $0.hasSuffix(".json") }.count == 6)
+    let ledger = directory.appendingPathComponent("session-admissions")
+    #expect(try !String(contentsOf: ledger, encoding: .utf8).contains(address))
+}
+
+@MainActor
+@Test func onlyNewSuccessfulSavesUseClientCapacity() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let session = try BrowserSession(directory: directory, eventPath: "/events", title: "Counter",
+        maximumSessionsPerClient: 2, maximumNewSessionsPerMinute: 1, initialState: { 0 }
+    ) { count in
+        Button("Count: \(count.wrappedValue)") { count.wrappedValue += 1 }
+    }.forClient(at: "192.0.2.1")
+    let id = UUID()
+    let action = try firstAction(in: session.document(for: id))
+    let click = BrowserEvent(action: action, event: "click", value: "", revision: 0, dark: false, requestID: UUID())
+    let invalid = BrowserEvent(action: "bad", event: "click", value: "", revision: 0, dark: false)
+    let stale = BrowserEvent(action: action, event: "click", value: "", revision: 1, dark: false)
+    let resync = BrowserEvent(action: "", event: BrowserEvent.resync, value: "", revision: 0, dark: false)
+    guard case .invalid = try session.send(invalid, session: UUID()),
+        case .stale = try session.send(stale, session: UUID()),
+        case .fragment = try session.send(click, session: id),
+        case .fragment = try session.send(click, session: id),
+        case .fragment = try session.send(resync, session: UUID()) else {
+        Issue.record("Expected normal event and recovery handling.")
+        return
+    }
+    #expect(try session.document(for: id).contains("Count: 1"))
+    #expect(throws: BrowserSessionError.clientLimitReached) { try session.send(click, session: UUID()) }
+
+    let file = directory.appendingPathComponent(id.uuidString + ".json")
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -90_000)],
+        ofItemAtPath: file.path)
+    _ = try session.send(click, session: UUID())
+    #expect(!FileManager.default.fileExists(atPath: file.path))
+    let ledger = directory.appendingPathComponent("session-admissions")
+    #expect(try !String(contentsOf: ledger, encoding: .utf8).contains(id.uuidString))
+}
+
+@Test func clientAdmissionUsesARollingMinute() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    var records = try SessionAdmissions(directory: directory, live: [])
+    let client = Data([1])
+    let start = Date(timeIntervalSince1970: 59)
+    try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start)
+    #expect(throws: BrowserSessionError.clientLimitReached) {
+        try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start.addingTimeInterval(59))
+    }
+    try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start.addingTimeInterval(60))
+    #expect(throws: BrowserSessionError.clientLimitReached) {
+        try records.admit(UUID(), client: client, maximum: 2, perMinute: 1, now: start.addingTimeInterval(120))
+    }
+}
+
+@MainActor
 @Test func propagatesSnapshotReadErrors() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

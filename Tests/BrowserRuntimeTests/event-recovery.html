@@ -16,6 +16,7 @@
     let clicks = 0;
     let committedID;
     let offline = false;
+    let limited = false;
 
     function fragment() {
         return `<div data-revision="${revision}" data-browser-scope="editor" data-browser-scheme="${scheme}" data-browser-resync="">
@@ -31,6 +32,9 @@
         const message = JSON.parse(options.body);
         requests.push(message);
         if (offline) throw new TypeError("Offline");
+        if (limited && message.event !== "resync") {
+            return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+        }
         if (revision >= 4 && message.event === "input") {
             if (message.value === "invalid") return new Response(null, { status: 400 });
             saved = message.value;
@@ -130,6 +134,26 @@
             field.dispatchEvent(new Event("input", { bubbles: true }));
             await waitFor(() => field.value === saved, "rejected edit to reset");
             check(requests.length === 2 && requests[1].event === "resync", "Retried a permanent rejection");
+
+            limited = true;
+            const status = document.querySelector("[data-browser-status]");
+            requests.length = 0;
+            button.click();
+            await waitFor(() => status.textContent.includes("Too many new sessions"), "session limit notice");
+            check(requests.length === 2 && requests[1].event === "resync" && !page.inert,
+                "Retried a rate-limited click or blocked the page");
+
+            requests.length = 0;
+            field.value = "retry later";
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+            await waitFor(() => status.querySelector("button"), "session limit retry");
+            check(status.textContent.includes("Too many new sessions") && field.value === "retry later"
+                && requests.length === 2 && requests[1].event === "resync", "Lost or immediately retried a limited edit");
+            limited = false;
+            const next = revision + 1;
+            status.querySelector("button").click();
+            await waitForRevision(next);
+            check(saved === "retry later" && !page.inert, "Failed to retry a limited edit");
             result.textContent = "PASS";
         } catch (error) {
             result.textContent = "FAIL — " + error.message;

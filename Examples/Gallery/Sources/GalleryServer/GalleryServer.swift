@@ -55,11 +55,16 @@ struct GalleryServer {
             // This local HTTP demo accepts character counts only.
             guard event.event != BrowserEvent.passwordSubmit else { throw Abort(.badRequest) }
             do {
-                switch try await session.send(event, session: id) {
+                switch try await session.forClient(at: request.remoteAddress?.ipAddress).send(event, session: id) {
                     case .fragment(let html): return htmlResponse(html)
                     case .stale(let html): return htmlResponse(html, status: .conflict)
                     case .invalid: throw Abort(.badRequest)
                 }
+            } catch BrowserSessionError.clientLimitReached {
+                let response = htmlResponse("Too many new sessions from this network. Try again later.",
+                    status: .tooManyRequests)
+                response.headers.replaceOrAdd(name: .retryAfter, value: "60")
+                return response
             } catch BrowserSessionError.capacityReached {
                 return htmlResponse("Session storage is full. Try again later.", status: .serviceUnavailable)
             }

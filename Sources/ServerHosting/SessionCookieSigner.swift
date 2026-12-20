@@ -65,6 +65,11 @@ public struct SessionCookieSigner: Sendable {
         Data("\(name)=\(id.uuidString)".utf8)
     }
 
+    // Use a separate message domain from signed cookies. Never persist the address.
+    func admissionTag(for address: String) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: Data("session-admission\0\(address)".utf8), using: key))
+    }
+
     private func base64URL(_ data: Data) -> String {
         data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
