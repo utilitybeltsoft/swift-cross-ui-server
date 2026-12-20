@@ -15,6 +15,8 @@
                 <input type="date" value="2026-01-01" required data-action="0.4" data-events="change">
             </div>
             <input type="password" data-action="0.5" data-events="password-submit">
+            <input type="color" value="#000000" data-action="0.6" data-events="input">
+            <input type="range" value="0" data-action="0.7" data-events="input">
         </section>
     </div>
 </div>
@@ -25,7 +27,7 @@
 (async () => {
     const result = document.querySelector("#result");
     const page = document.querySelector("[data-revision]");
-    const [text, notes, checkbox, picker, date, password] = page.querySelectorAll("input, textarea, select");
+    const [text, notes, checkbox, picker, date, password, color, slider] = page.querySelectorAll("input, textarea, select");
     const saved = page.cloneNode(true);
     const requests = [];
     // A binding can accept an event but keep its old value. Only the revision changes.
@@ -81,6 +83,29 @@
         text.focus();
         check(date.value === "2026-03-20", "Clearing a required date lost the latest server value");
         check(requests.length === 7, "Sent an empty or synthetic date change");
+
+        for (const value of ["#112233", "#224466", "#336699"]) {
+            color.value = value;
+            color.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        check(requests.length === 7 && color.value === "#336699", "Sent a color preview during a drag");
+        saved.querySelector("input[type=color]").defaultValue = color.value;
+        color.dispatchEvent(new Event("change", { bubbles: true }));
+        await waitForRevision(8);
+        const selection = requests[7].message;
+        check(requests.length === 8 && selection.action === "0.6" && selection.event === "input"
+            && selection.value === "#336699", "Did not send the final color exactly once");
+
+        color.value = "#abcdef";
+        color.dispatchEvent(new Event("change", { bubbles: true }));
+        await waitForRevision(9);
+        check(requests[8].message.value === "#abcdef" && color.value === "#336699",
+            "Lost a direct color change or ignored the binding's response");
+
+        slider.value = "42";
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+        await waitForRevision(10);
+        check(requests[9].message.value === "42", "Lost live slider updates");
         result.textContent = "PASS";
     } catch (error) {
         result.textContent = "FAIL — " + error.message;

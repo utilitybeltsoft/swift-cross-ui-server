@@ -286,14 +286,17 @@ function inputValue(target) {
 }
 
 root.addEventListener("input", ({ target }) => {
+    // Color pickers preview locally. Send Swift's input event when the user commits the color.
+    if (target.type === "color") return;
     if (target.matches("textarea, input[data-events~=input]")) send(target, "input", inputValue(target));
 });
 
 root.addEventListener("change", ({ target }) => {
     if (target.matches("select, input[data-events~=change]") && target.reportValidity()) {
         send(target, "change", target.type === "checkbox" ? String(target.checked) : target.value);
+    } else if (target.type === "color") {
+        send(target, "input", target.value);
     }
-    if (target.type === "color") send(target, "input", target.value);
 });
 
 // A required date can be empty while editing individual segments. On leaving
