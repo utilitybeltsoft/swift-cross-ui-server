@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Custom host without resync</title>
+<div data-browser-root="./events">
+    <div data-revision="0" data-browser-scope="editor">
+        <input type="text" data-action="0.0" data-events="input" value="">
+        <button type="button" data-action="0.1" data-events="click">Save</button>
+    </div>
+</div>
+<p data-browser-status role="status"></p>
+<output id="result">Running</output>
+<script src="../../Sources/ServerBackend/browser-runtime.js"></script>
+<script>
+(async () => {
+    const result = document.querySelector("#result");
+    const page = document.querySelector("[data-revision]");
+    const feedback = document.querySelector("[data-browser-status]");
+    const field = page.querySelector("input");
+    const button = page.querySelector("button");
+    const saved = page.cloneNode(true);
+    const requests = [];
+    let revision = 0;
+    let failNext;
+    window.fetch = async (_, options) => {
+        const message = JSON.parse(options.body);
+        requests.push(message);
+        if (failNext) {
+            const fail = failNext;
+            failNext = null;
+            return fail();
+        }
+        if (revision !== message.revision) return new Response(saved.outerHTML, { status: 409 });
+        if (message.event === "input") saved.querySelector("input").defaultValue = message.value;
+        saved.dataset.revision = ++revision;
+        return new Response(saved.outerHTML);
+    };
+    function edit(value) {
+        field.value = value;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    function check(condition, reason) {
+        if (!condition) throw new Error(reason);
+    }
+    async function waitForRevision(expected) {
+        for (let i = 0; i < 100; i++) {
+            if (Number(page.dataset.revision) === expected) return;
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        throw new Error("Queued event lost after " + requests.length + " requests. " + feedback.textContent);
+    }
+    try {
+        for (const failure of [
+            () => { throw new TypeError("Offline"); },
+            () => new Response(null, { status: 400 }),
+            () => new Response(null, { status: 502 }),
+            () => new Response(null, { status: 503 }),
+            () => new Response("Invalid fragment")
+        ]) {
+            requests.length = 0;
+            const before = revision;
+            failNext = failure;
+            edit("first");
+            edit("latest");
+            button.click();
+            await waitForRevision(before + 2);
+            check(requests.length === 3 && requests[0].value === "first" && requests[1].value === "latest"
+                && requests[1].revision === before && requests[2].revision === before + 1
+                && requests[2].event === "click" && field.value === "latest", "Retried or reordered events");
+            check(requests.every(m => !("requestID" in m) && m.event !== "resync"), "Used unsupported recovery");
+            check(feedback.textContent && !feedback.querySelector("button") && !page.inert, "Missing failure notice");
+            button.click();
+            await waitForRevision(before + 3);
+            check(!feedback.textContent, "Failure notice persisted after a new successful action");
+        }
+
+        // The first click committed but its reply was lost. The next event
+        // discovers the conflict, so later events must not run on the new page.
+        requests.length = 0;
+        const before = revision;
+        failNext = () => {
+            saved.dataset.revision = ++revision;
+            saved.querySelector("input").defaultValue = "server";
+            throw new TypeError("Lost reply");
+        };
+        button.click();
+        edit("stale");
+        button.click();
+        await waitForRevision(before + 1);
+        check(requests.length === 2 && requests[1].event === "input" && field.value === "server"
+            && feedback.textContent.includes("another tab"), "Did not respect the conflict");
+
+        for (const body of [null, new ReadableStream({ start(controller) { controller.error(new TypeError()); } })]) {
+            requests.length = 0;
+            feedback.textContent = "";
+            failNext = () => new Response(body, { status: 409 });
+            button.click();
+            button.click();
+            for (let i = 0; i < 100 && !feedback.querySelector("button"); i++) {
+                await new Promise(resolve => setTimeout(resolve, 10));
+            }
+            check(requests.length === 1 && feedback.querySelector("button")?.textContent === "Reload",
+                "Continued after a conflict with no replacement fragment");
+        }
+        result.textContent = "PASS";
+    } catch (error) {
+        result.textContent = "FAIL — " + error.message;
+    }
+})();
+</script>

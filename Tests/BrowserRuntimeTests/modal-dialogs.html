@@ -27,9 +27,11 @@ const savedPage = document.querySelector("[data-revision]").cloneNode(true);
     const alert = () => document.querySelector('[role="alertdialog"]');
     const requests = [];
     let offline = false;
+    let rejectRecovery = false;
     window.fetch = async (_, options) => {
-        if (offline) throw new TypeError("Offline");
         const message = JSON.parse(options.body);
+        if (rejectRecovery && message.event === "resync") return new Response(null, { status: 403 });
+        if (offline) throw new TypeError("Offline");
         requests.push(message);
         const page = savedPage.cloneNode(true);
         if (message.action === "0.2") page.querySelector('[role="alertdialog"]').remove();
@@ -75,6 +77,14 @@ const savedPage = document.querySelector("[data-revision]").cloneNode(true);
 
         document.querySelector("[data-revision]").removeAttribute("data-browser-resync");
         offline = true;
+        alert().querySelector("button").click();
+        await waitFor(() => document.querySelector("[data-browser-status]").textContent.includes("Could not confirm"),
+            "custom host notice");
+        check(!recovery() && !document.querySelector("[data-browser-root]").inert, "Blocked a custom host");
+        checkStack();
+
+        document.querySelector("[data-revision]").setAttribute("data-browser-resync", "");
+        rejectRecovery = true;
         alert().querySelector("button").click();
         await waitFor(recovery, "Reload");
         check(!document.querySelector("dialog[open]") && recovery().textContent === "Reload",

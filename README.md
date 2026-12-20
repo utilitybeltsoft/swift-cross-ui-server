@@ -79,7 +79,13 @@ Reconnecting resumes recovery. Unsaved edits are held in memory and are lost
 on reload. A conflicting revision from another tab replaces the page state
 and clears queued actions.
 
-Custom hosts can enable this behavior with `supportsResync: true` on
+For custom hosts, the browser makes one delivery attempt per queued event
+by default. If an update fails, it shows a warning and continues at the last
+confirmed revision. A lost reply can leave the outcome of the failed
+action unknown. HTTP 409 still stops the queue and replaces the page with
+the server's current view, or offers **Reload** if that view is unavailable.
+
+Custom hosts can opt into recovery with `supportsResync: true` on
 `BrowserPage.fragment`. They must enforce revisions, recognize the last
 committed `requestID`, and handle `BrowserEvent.resync` as a read-only
 request. See [BrowserSession](Sources/ServerHosting/BrowserSession.swift).
@@ -249,7 +255,8 @@ honor this override. Unset it to return to the pinned release.
 swift test --build-system native --disable-experimental-prebuilts
 ```
 
-Open the [initial color scheme](Tests/BrowserRuntimeTests/initial-color-scheme.html),
+Open the [custom host](Tests/BrowserRuntimeTests/custom-host.html),
+[initial color scheme](Tests/BrowserRuntimeTests/initial-color-scheme.html),
 [event recovery](Tests/BrowserRuntimeTests/event-recovery.html),
 [field synchronization](Tests/BrowserRuntimeTests/field-sync.html), and
 [modal dialog](Tests/BrowserRuntimeTests/modal-dialogs.html) tests locally

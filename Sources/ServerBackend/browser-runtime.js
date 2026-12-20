@@ -37,8 +37,9 @@ function send(control, event, value = "") {
 async function postEvent(endpoint, payload) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
+    let response;
     try {
-        const response = await fetch(endpoint, {
+        response = await fetch(endpoint, {
             ...(payload.event === "password-submit" ? { mode: "same-origin", redirect: "error" } : {}),
             method: "POST",
             headers: { "Content-Type": "application/json", "X-SwiftCrossUI-Event": "1" },
@@ -59,6 +60,10 @@ async function postEvent(endpoint, payload) {
             throw new Error("Invalid SwiftCrossUI fragment");
         }
         return { next, stale };
+    } catch (error) {
+        // A conflict invalidates queued actions even if the body was interrupted.
+        if (response?.status === 409) error.stale = true;
+        throw error;
     } finally {
         clearTimeout(timeout);
     }
@@ -105,7 +110,12 @@ async function deliver(endpoint, payload, supportsResync) {
     try {
         return await postEvent(endpoint, payload);
     } catch (error) {
-        if (!supportsResync) throw error;
+        if (!supportsResync) {
+            if (error.stale) throw error;
+            return { notice: refresh ? "Could not update the color scheme."
+                : error.status === 400 ? "The server rejected a change. Check your input."
+                : "Could not confirm an update. Check your changes." };
+        }
         failure = error;
     } finally {
         if (payload.event === "password-submit") payload.value = "";
@@ -150,6 +160,7 @@ async function deliver(endpoint, payload, supportsResync) {
 async function flush() {
     if (sending) return;
     sending = true;
+    let deliveryNotice = "";
     while (queue.length || schemePending) {
         const fragment = root.firstElementChild;
         let message = queue.shift();
@@ -187,6 +198,13 @@ async function flush() {
             if (supportsResync && !refresh) payload.requestID = crypto.randomUUID?.();
             if (field) message.value = "";
             const { next, stale, notice } = await deliver(endpoint, payload, supportsResync);
+            if (!next) {
+                // A host without recovery cannot confirm a lost reply. Keep
+                // later events at the last known revision and never replay this one.
+                deliveryNotice = notice;
+                status.textContent = notice;
+                continue;
+            }
             const conflict = stale && (!refresh || queue.length > 0);
             if (stale || notice) queue.length = 0;
             updating = true;
@@ -194,7 +212,8 @@ async function flush() {
             updateBrowserControls();
             updating = false;
             if (!refresh && message.dark !== theme.matches) schemePending = true;
-            status.textContent = conflict ? "The page changed in another tab. Review your changes." : notice ?? "";
+            status.textContent = conflict
+                ? "The page changed in another tab. Review your changes." : notice ?? deliveryNotice;
         } catch {
             updating = false;
             queue.length = 0;
